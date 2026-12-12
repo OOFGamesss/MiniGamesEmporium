@@ -115,7 +115,7 @@ public sealed class RollService
                     if (p is TextPayload tp && tp != lastText)
                     {
                         var rangeInts = ExtractIntegers(tp.Text ?? string.Empty);
-                        if (rangeInts.Count >= 2) { rollMax = rangeInts[^1]; break; }
+                        if (rangeInts.Count >= 1) { rollMax = rangeInts[^1]; break; }
                     }
                 }
             }
