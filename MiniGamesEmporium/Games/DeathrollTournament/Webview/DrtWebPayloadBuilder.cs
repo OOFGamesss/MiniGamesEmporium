@@ -35,9 +35,11 @@ public static class DrtWebPayloadBuilder
             Phase     = "registration",
             EntryCost = session.EntryCost,
             Pot       = DeathrollTournamentService.ComputeTotalPot(config),
-            Prize     = BuildPrize(config, session.PrizeType),
+            Prize     = BuildPrize(config),
             Players   = BuildPlayers(cfg),
             Betting   = BuildRegistrationBetting(config),
+            Prizes    = BuildPlacePrizes(config),
+            JoinsPaused = session.JoinRequestsPaused,
         };
     }
 
@@ -49,10 +51,11 @@ public static class DrtWebPayloadBuilder
             Phase     = complete ? "complete" : "tournament",
             EntryCost = state.EntryCostAtStart,
             Pot       = DeathrollTournamentService.ComputeTotalPot(config),
-            Prize     = BuildPrize(config, state.PrizeTypeAtStart),
+            Prize     = BuildPrize(config),
             Players   = BuildPlayers(config.DeathrollTournament),
             Bracket   = BuildBracket(state),
             Betting   = BuildTournamentBetting(state),
+            Prizes    = BuildPlacePrizes(config),
         };
         if (complete)
         {
@@ -61,6 +64,8 @@ public static class DrtWebPayloadBuilder
                 Name      = PlayerInfoService.StripWorld(state.TournamentWinner!),
                 PayoutGil = state.WinnerPayoutGil,
             };
+            if (state.ThirdPlaceEnabledAtStart)
+                dto.Podium = BuildPodium(config);
         }
         else
         {
@@ -69,19 +74,59 @@ public static class DrtWebPayloadBuilder
         return dto;
     }
 
-    private static DrtWebPrizeDto BuildPrize(PluginConfiguration config, DeathrollPrizeType prizeType)
+    private static List<DrtWebPlacePrizeDto> BuildPlacePrizes(PluginConfiguration config)
+    {
+        var prizes = new List<DrtWebPlacePrizeDto>();
+        if (!DeathrollTournamentService.HasPlacePrizes(config)) return prizes;
+
+        for (var place = 1; place <= DeathrollPlacePrizes.PlaceCount; place++)
+        {
+            var label = DeathrollTournamentService.GetPlacePrizeLabel(config, place);
+            if (label.Length == 0) continue;
+            prizes.Add(new DrtWebPlacePrizeDto
+            {
+                Place     = place,
+                Type      = ToWireType(DeathrollTournamentService.GetPlacePrizeType(config, place)),
+                Label     = label,
+                Percent   = DeathrollTournamentService.GetPlacePrizePercent(config, place),
+                GilAmount = DeathrollTournamentService.ComputePlacePrize(config, place),
+            });
+        }
+        return prizes;
+    }
+
+    private static List<DrtWebPodiumPlaceDto> BuildPodium(PluginConfiguration config)
+    {
+        var podium = new List<DrtWebPodiumPlaceDto>();
+        foreach (var place in DeathrollTournamentService.GetPodium(config))
+        {
+            podium.Add(new DrtWebPodiumPlaceDto
+            {
+                Place      = place.Place,
+                Name       = PlayerInfoService.StripWorld(place.PlayerName),
+                PrizeLabel = place.PrizeLabel,
+                PrizeGil   = place.PrizeGil,
+                PayoutGil  = place.PaidGil,
+            });
+        }
+        return podium;
+    }
+
+    private static DrtWebPrizeDto BuildPrize(PluginConfiguration config)
     {
         return new DrtWebPrizeDto
         {
-            Type      = prizeType switch
-            {
-                DeathrollPrizeType.Item   => "item",
-                DeathrollPrizeType.Custom => "custom",
-                _                         => "gil",
-            },
-            Label     = DeathrollTournamentService.GetPrizeLabel(config),
-            GilAmount = prizeType == DeathrollPrizeType.Gil ? DeathrollTournamentService.ComputeTotalPot(config) : 0,
+            Type      = ToWireType(DeathrollTournamentService.GetPlacePrizeType(config, 1)),
+            Label     = DeathrollTournamentService.GetPlacePrizeLabel(config, 1),
+            GilAmount = DeathrollTournamentService.ComputePlacePrize(config, 1),
         };
+    }
+
+    private static string ToWireType(DeathrollPrizeType prizeType)
+    {
+        if (prizeType == DeathrollPrizeType.Item) return "item";
+        if (prizeType == DeathrollPrizeType.Custom) return "custom";
+        return "gil";
     }
 
     private static List<DrtWebPlayerDto> BuildPlayers(Games.DeathrollTournament.Config.DeathrollTournamentConfig cfg)
@@ -108,6 +153,9 @@ public static class DrtWebPayloadBuilder
             Rounds            = state.Rounds
                 .Select(round => round.Select(BuildMatch).ToList())
                 .ToList(),
+            ThirdPlaceMatch   = state.ThirdPlaceMatch == null ? null : BuildMatch(state.ThirdPlaceMatch),
+            ThirdPlaceBestOf  = state.ThirdPlaceBestOfAtStart,
+            ThirdPlaceActive  = state.IsThirdPlaceMatchActive,
         };
     }
 

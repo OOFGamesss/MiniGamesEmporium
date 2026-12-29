@@ -23,6 +23,8 @@ public class RaffleState
     public int CloseMinute { get; set; } = 0;
     public DateTime? CloseAtUtc { get; set; } = null;
 
+    public bool JoinRequestsPaused { get; set; } = false;
+
     public List<RaffleEntry> Entries { get; set; } = new();
     public List<TicketBlock> Blocks { get; set; } = new();
 

@@ -4,6 +4,7 @@ using Dalamud.Plugin;
 using Dalamud.Plugin.Ipc;
 using Dalamud.Plugin.Services;
 using MiniGamesEmporium.Config;
+using MiniGamesEmporium.Games.DeathrollTournament.Models;
 using MiniGamesEmporium.Games.DeathrollTournament.Services;
 using MiniGamesEmporium.Games.DeathrollTournament.Utility;
 using MiniGamesEmporium.IPC;
@@ -18,8 +19,10 @@ public sealed class DeathrollTournamentRules : IDisposable
     private const string Category = GambaWhereIds.Category;
     private const string Gate = "GambaWhere.SubmitRules";
 
+    private const int MaxTextLength = 64;
+
     private static readonly TimeSpan PushInterval = TimeSpan.FromSeconds(5);
-    private static readonly string[] TrimOrder = ["Join Keyword", "Bet Cost"];
+    private static readonly string[] TrimOrder = ["Join Keyword", "Bet Cost", "Bets Placed", "Boosted Pot"];
 
     private readonly ICallGateSubscriber<string, string, object, bool> _submitRules;
     private readonly IFramework _framework;
@@ -99,11 +102,7 @@ public sealed class DeathrollTournamentRules : IDisposable
             if (boostedPot > 0)
                 payload.Rules.Add(new GambaWhereRuleEntry { Label = "Boosted Pot", Value = boostedPot });
         }
-        else
-        {
-            var prizeLabel = DeathrollTournamentService.GetPrizeLabel(_config);
-            payload.Rules.Add(new GambaWhereRuleEntry { Label = "Prize", Value = string.IsNullOrWhiteSpace(prizeLabel) ? "(not set)" : prizeLabel });
-        }
+        AddPrizeRules(payload, isGilPrize);
         payload.Rules.Add(new GambaWhereRuleEntry { Label = "Entry Cost", Value = entryCost == 0 ? "Free" : entryCost });
         if (tournament == null && cfg.AutoJoinKeyword)
             payload.Rules.Add(new GambaWhereRuleEntry { Label = "Join Keyword", Value = cfg.JoinKeyword });
@@ -123,6 +122,31 @@ public sealed class DeathrollTournamentRules : IDisposable
 
         TrimToMaxRules(payload);
         return payload;
+    }
+
+    private void AddPrizeRules(GambaWhereRulesPayload payload, bool isGilPrize)
+    {
+        if (!DeathrollTournamentService.HasPlacePrizes(_config))
+        {
+            if (isGilPrize) return;
+            var prizeLabel = DeathrollTournamentService.GetPrizeLabel(_config);
+            var prizeText  = prizeLabel.Length == 0 ? "(not set)" : Shorten(prizeLabel);
+            payload.Rules.Add(new GambaWhereRuleEntry { Label = "Prize", Value = prizeText });
+            return;
+        }
+
+        for (var place = 1; place <= DeathrollPlacePrizes.PlaceCount; place++)
+        {
+            var placeLabel = DeathrollTournamentService.GetPlacePrizeLabel(_config, place);
+            if (placeLabel.Length == 0) continue;
+            payload.Rules.Add(new GambaWhereRuleEntry { Label = $"{DeathrollPodiumPlace.OrdinalFor(place)} Prize", Value = Shorten(placeLabel) });
+        }
+    }
+
+    private static string Shorten(string text)
+    {
+        if (text.Length <= MaxTextLength) return text;
+        return text[..(MaxTextLength - 1)] + "…";
     }
 
     private static void TrimToMaxRules(GambaWhereRulesPayload payload)

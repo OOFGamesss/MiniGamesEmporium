@@ -557,6 +557,28 @@ public sealed class PresetManagerTab
         DrawDeathrollDiscordRows(d);
     }
 
+    private static void DrawDeathrollPrizeRows(DeathrollTournamentConfig d)
+    {
+        if (d.HasSeparatePrizes())
+        {
+            DrawRow("1st Prize", DescribePrize(d.GetPlacePrize(1)));
+            DrawRow("2nd Prize", DescribePrize(d.GetPlacePrize(2)));
+            DrawRow("3rd Prize", DescribePrize(d.GetPlacePrize(3)));
+            return;
+        }
+
+        DrawRow("Prize Type", d.PrizeType == DeathrollPrizeType.Gil ? "Gil Pot" : d.PrizeType.ToString());
+        if (d.PrizeType == DeathrollPrizeType.Item) DrawRow("Prize Item", DescribePrize(d.GetPlacePrize(1)));
+        if (d.PrizeType == DeathrollPrizeType.Custom) DrawRow("Prize Text", DescribePrize(d.GetPlacePrize(1)));
+    }
+
+    private static string DescribePrize(DeathrollPlacePrize prize)
+    {
+        if (prize.Type == DeathrollPrizeType.None) return "None";
+        var description = prize.Describe();
+        return description.Length == 0 ? "(not set)" : description;
+    }
+
     private static void DrawDeathrollGameRows(DeathrollTournamentConfig d)
     {
         using var t = ImRaii.Table("##DeathrollGame", 2, ImGuiTableFlags.RowBg);
@@ -564,17 +586,14 @@ public sealed class PresetManagerTab
         SetupPreviewColumns();
         DrawRow("Entry Cost",           d.EntryCost.ToString("N0") + " gil");
         DrawRow("Boosted Pot",          d.BoostedPot.ToString("N0") + " gil");
-        DrawRow("Prize Type",           d.PrizeType == DeathrollPrizeType.Gil ? "Gil Pot" : d.PrizeType.ToString());
-        switch (d.PrizeType)
-        {
-            case DeathrollPrizeType.Item:
-                DrawRow("Prize Item", string.IsNullOrWhiteSpace(d.PrizeItemName) ? "(not set)" : d.PrizeItemName);
-                break;
-            case DeathrollPrizeType.Custom:
-                DrawRow("Prize Text", string.IsNullOrWhiteSpace(d.PrizeCustomText) ? "(not set)" : d.PrizeCustomText);
-                break;
-        }
+        DrawDeathrollPrizeRows(d);
         DrawRow("Best-Of Per Round",    string.Join(", ", d.BestOfPerRound));
+        DrawBoolRow("3rd Place Match",  d.ThirdPlaceMatchEnabled);
+        if (d.ThirdPlaceMatchEnabled)
+        {
+            DrawRow("3rd Place Best-Of",    d.ThirdPlaceBestOf.ToString());
+            DrawBoolRow("Separate Prizes",  d.PrizeSplitEnabled);
+        }
         DrawBoolRow("Auto Next Match",  d.AutoNextMatch);
         DrawRow("Auto Next Delay",      d.AutoNextMatchDelaySeconds + "s");
         DrawBoolRow("Auto Catch Round", d.AutoCatchNextRound);

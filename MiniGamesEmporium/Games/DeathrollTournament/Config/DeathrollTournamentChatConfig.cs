@@ -33,6 +33,8 @@ public class DeathrollTournamentChatConfig
     public bool AutoAnnouncePrize { get; set; } = false;
     public string AnnounceTournamentWinnerMessage { get; set; } =
         "/shout {winner} wins the Deathroll Tournament and takes {prize}! Congratulations!";
+    public string AnnouncePodiumMessage { get; set; } =
+        "/shout The Deathroll Tournament is over! {podium}. Congratulations!";
     public bool AutoAnnounceWinner { get; set; } = false;
     public string RerollRandom10Message { get; set; } =
         "/yell Uh-oh! You both rolled a {random10}! Please roll /random 10 again!";

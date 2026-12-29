@@ -37,7 +37,8 @@ public sealed class DeathrollChatSettingsTab
         ("{player2}",     "Second player in the current match"),
         ("{winner}",      "Tournament winner name"),
         ("{round}",       "Current round label  (e.g. \"Round 1\", \"Final\")"),
-        ("{prize}",       "The winner's prize - \"100,000 Gil\" for a Gil pot, or the item name / custom text otherwise"),
+        ("{prize}",       "The winner's prize - \"100,000 Gil\" for a Gil pot, or the item name / custom text otherwise. When 2nd and 3rd have their own prizes it lists those too, or only 1st place's prize in the winner messages"),
+        ("{podium}",      "1st, 2nd and 3rd place with their prizes - podium message only"),
         ("{entrycost}",   "Entry cost per player in Gil"),
         ("{boostedpot}",  "Boosted pot amount in Gil"),
         ("{playercount}", "Number of players in the tournament"),
@@ -139,6 +140,13 @@ public sealed class DeathrollChatSettingsTab
             "##DRAnnounceWinnerMsg",
             () => this.config.DeathrollTournament.Chat.AnnounceTournamentWinnerMessage,
             v  => { this.config.DeathrollTournament.Chat.AnnounceTournamentWinnerMessage = v; this.config.Save(); });
+        ImGui.Spacing();
+        DrawMessageField(
+            "Announce Podium",
+            "Button: 'Announce Podium' on the tournament complete screen.  Replaces the winner message when the 3rd place match is on.  Uses the 'Auto Announce Winner' toggle below.",
+            "##DRAnnouncePodiumMsg",
+            () => this.config.DeathrollTournament.Chat.AnnouncePodiumMessage,
+            v  => { this.config.DeathrollTournament.Chat.AnnouncePodiumMessage = v; this.config.Save(); });
         ImGui.Spacing();
         DrawMessageField(
             "Re-roll Random 10",

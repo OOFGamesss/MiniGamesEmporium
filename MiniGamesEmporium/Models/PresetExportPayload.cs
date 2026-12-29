@@ -50,8 +50,15 @@ public sealed class DeathrollExportEntry
     public DeathrollPrizeType PrizeType { get; set; } = DeathrollPrizeType.Gil;
     public uint PrizeItemId { get; set; } = 0;
     public string PrizeItemName { get; set; } = string.Empty;
+    public int PrizeItemQuantity { get; set; } = 1;
     public string PrizeCustomText { get; set; } = string.Empty;
     public List<int> BestOfPerRound { get; set; } = new() { 1, 3, 5, 7, 9 };
+    public bool ThirdPlaceMatchEnabled { get; set; } = false;
+    public int ThirdPlaceBestOf { get; set; } = 3;
+    public bool PrizeSplitEnabled { get; set; } = false;
+    public int FirstPlacePercent { get; set; } = 60;
+    public DeathrollPlacePrize SecondPlacePrize { get; set; } = DeathrollPlacePrize.GilShare(30);
+    public DeathrollPlacePrize ThirdPlacePrize { get; set; } = DeathrollPlacePrize.GilShare(10);
     public bool AutoNextMatch { get; set; } = false;
     public int AutoNextMatchDelaySeconds { get; set; } = 5;
     public bool AutoCatchNextRound { get; set; } = false;

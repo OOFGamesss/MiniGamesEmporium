@@ -4,7 +4,7 @@
   "InternalName": "MiniGamesEmporium",
   "Punchline": "Six live games under one roof, with more on the way.",
   "Description": "The all-in-one hosting tool for FFXIV gambling venues, with six live games: BAR 777, Coin Collector, Deathroll Tournament, Higher/Lower, Raffle, and Voting Madness. Handles player queues, trade verification, boosted pots, ticket draws, live vote tallying, automated chat, and a full transaction ledger.",
-  "Changelog": "- Fixed a bug where the roll max was not being parsed correctly for french clients. OUI OUI.",
+  "Changelog": "- New options for DRT to have a 3rd place match take place before the final.\n- With 3rd place on, 1st, 2nd and 3rd can each have their own prize: a share of the pot, an item or a custom prize.\n- Item prizes on DRT can now have a quantity.\n- You can now pause and resume join requests on DRT and raffle.",
   "RepoUrl": "https://github.com/OOFGamesss/MiniGamesEmporium",
   "ApplicableVersion": "any",
   "Tags": [

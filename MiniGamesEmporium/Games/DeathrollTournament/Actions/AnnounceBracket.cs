@@ -16,7 +16,8 @@ public static class AnnounceBracket
         var channel = ExtractChannel(header);
         chatQueue.Enqueue(header);
 
-        var round = state.Rounds[state.CurrentRoundIndex];
+        var thirdPlaceMatch = state.IsThirdPlaceMatchActive ? state.ThirdPlaceMatch : null;
+        var round = thirdPlaceMatch != null ? [thirdPlaceMatch] : state.Rounds[state.CurrentRoundIndex];
         foreach (var match in round)
         {
             if (string.IsNullOrEmpty(match.Player1) || string.IsNullOrEmpty(match.Player2)) continue;

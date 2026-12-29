@@ -29,6 +29,7 @@ public sealed class RaffleKeywordHandler : IChatKeywordHandler
         var cfg = this.config.Raffle;
         if (!cfg.AutoJoinKeyword) return;
         if (!this.raffleService.IsSessionActive()) return;
+        if (this.raffleService.AreJoinRequestsPaused()) return;
 
         var queueName = KeywordMatcher.TryResolveJoiner(
             cfg.JoinChannels, cfg.JoinKeyword, kind, sender, message, this.playerInfo);

@@ -136,6 +136,7 @@ public sealed class RaffleGameTab
     private void DrawPlayerList(RaffleState state)
     {
         DrawAddPlayerCombo();
+        DrawJoinRequestsToggle();
         ImGui.Spacing();
         if (state.Entries.Count == 0)
         {
@@ -425,6 +426,20 @@ public sealed class RaffleGameTab
         if (!any) ImGui.TextDisabled("No matches.");
     }
 
+    private void DrawJoinRequestsToggle()
+    {
+        var isPaused         = this.service.AreJoinRequestsPaused();
+        var isKeywordEnabled = this.config.Raffle.AutoJoinKeyword;
+        if (!isPaused && !isKeywordEnabled) return;
+
+        var clicked = JoinRequestsToggle.Draw(isPaused, "##RaffleJoinRequestsToggle");
+        if (!clicked) return;
+        if (isPaused)
+            this.service.ResumeJoinRequests();
+        else
+            this.service.PauseJoinRequests();
+    }
+
     private bool IsAlreadyRegistered(string nearbyEntry)
     {
         var state = this.service.GetState();
@@ -561,9 +576,7 @@ public sealed class RaffleGameTab
             if (UIHelper.IconTextButton(FontAwesomeIcon.Clock, "Closing Time", "##RaffleAnnClosing"))
                 AnnounceClosingTime.Execute(this.config, this.chatQueue);
         if (this.config.Raffle.AutoJoinKeyword)
-            using (UIHelper.PushButtonColours(MagentaBtn, MagentaBtnHover, MagentaBtnActive))
-                if (UIHelper.IconTextButton(FontAwesomeIcon.Bullhorn, "Join Reminder", "##RaffleAnnJoin"))
-                    AnnounceJoinReminder.Execute(this.config, this.chatQueue);
+            DrawJoinReminderButton();
         if (!this.service.AreNumbersHidden() && this.service.ComputeTicketsSold() > 0)
         {
             using (UIHelper.PushButtonColours(TealBtn, TealBtnHovered, TealBtnActive))
@@ -571,6 +584,17 @@ public sealed class RaffleGameTab
                     SendAllTicketNumbers();
             if (ImGui.IsItemHovered()) ImGui.SetTooltip("Tells every player with tickets their numbers");
         }
+    }
+
+    private void DrawJoinReminderButton()
+    {
+        var isPaused = this.service.AreJoinRequestsPaused();
+        using (ImRaii.Disabled(isPaused))
+        using (UIHelper.PushButtonColours(MagentaBtn, MagentaBtnHover, MagentaBtnActive))
+            if (UIHelper.IconTextButton(FontAwesomeIcon.Bullhorn, "Join Reminder", "##RaffleAnnJoin"))
+                AnnounceJoinReminder.Execute(this.config, this.chatQueue);
+        if (isPaused && ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
+            ImGui.SetTooltip("Resume join requests before inviting more players");
     }
 
     private void SendAllTicketNumbers()

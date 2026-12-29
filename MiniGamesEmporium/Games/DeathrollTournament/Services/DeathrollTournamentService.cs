@@ -42,6 +42,7 @@ public sealed class DeathrollTournamentService
     public void StartSession()
     {
         if (this.config.DeathrollSession != null) return;
+        if (GetStartProblem() != null) return;
         var cfg = this.config.DeathrollTournament;
         cfg.PaidPlayers.Clear();
         this.config.DeathrollSession = new DeathrollSessionInfo
@@ -50,7 +51,10 @@ public sealed class DeathrollTournamentService
             BoostedPot      = cfg.BoostedPot,
             PrizeType       = cfg.PrizeType,
             PrizeItemName   = cfg.PrizeItemName,
+            PrizeItemQuantity = cfg.PrizeItemQuantity,
             PrizeCustomText = cfg.PrizeCustomText,
+            ThirdPlaceMatchEnabled = cfg.ThirdPlaceMatchEnabled,
+            PlacePrizes            = GetPlacePrizes(this.config),
             BettingEnabled  = cfg.BettingEnabled,
             BetUnit         = cfg.BetUnit,
             StartedAt       = DateTime.UtcNow,
@@ -92,6 +96,7 @@ public sealed class DeathrollTournamentService
         {
             roundsPlayed   = tournament.Rounds.Count(r => r.Any(m => m.IsResolved && !DeathrollGameIds.IsBye(m.Player1) && !DeathrollGameIds.IsBye(m.Player2)));
             matchesPlayed  = tournament.Rounds.Sum(r => r.Count(m => m.IsResolved && !DeathrollGameIds.IsBye(m.Player1) && !DeathrollGameIds.IsBye(m.Player2)));
+            if (tournament.ThirdPlaceMatch is { IsResolved: true }) matchesPlayed++;
             if (roundsPlayed == 0)  roundsPlayed  = null;
             if (matchesPlayed == 0) matchesPlayed = null;
         }
@@ -210,15 +215,7 @@ public sealed class DeathrollTournamentService
         return entryCost;
     }
 
-    public BracketMatch? GetCurrentMatch()
-    {
-        var state = this.config.DeathrollTournamentSession;
-        if (state == null || state.Rounds.Count == 0) return null;
-        var r = state.CurrentRoundIndex;
-        var m = state.CurrentMatchIndex;
-        if (r >= state.Rounds.Count || m >= state.Rounds[r].Count) return null;
-        return state.Rounds[r][m];
-    }
+    public BracketMatch? GetCurrentMatch() => this.config.DeathrollTournamentSession?.CurrentMatch();
 
     public long ComputeTotalPot() => ComputeTotalPot(this.config);
 
@@ -239,41 +236,216 @@ public sealed class DeathrollTournamentService
 
     public bool IsGilPrize() => IsGilPrize(this.config);
 
-    public static bool IsGilPrize(PluginConfiguration config)
+    public static bool IsGilPrize(PluginConfiguration config) => DeathrollPlacePrizes.AnyPlaceWinsGil(GetPrizes(config));
+
+    public bool HasPlacePrizes() => HasPlacePrizes(this.config);
+
+    public static bool HasPlacePrizes(PluginConfiguration config) => GetPlacePrizes(config).Count > 0;
+
+    private static List<DeathrollPlacePrize> GetPlacePrizes(PluginConfiguration config)
     {
         var tournament = config.DeathrollTournamentSession;
-        if (tournament != null) return tournament.PrizeTypeAtStart == DeathrollPrizeType.Gil;
+        if (tournament != null) return tournament.PlacePrizesAtStart;
         var session = config.DeathrollSession;
-        var cfg     = config.DeathrollTournament;
-        return (session?.PrizeType ?? cfg.PrizeType) == DeathrollPrizeType.Gil;
+        if (session != null) return session.PlacePrizes;
+        var cfg = config.DeathrollTournament;
+        return cfg.HasSeparatePrizes() ? cfg.GetPlacePrizes() : [];
     }
 
-    public string GetPrizeLabel() => GetPrizeLabel(this.config);
+    private static List<DeathrollPlacePrize> GetPrizes(PluginConfiguration config)
+    {
+        var placePrizes = GetPlacePrizes(config);
+        if (placePrizes.Count > 0) return placePrizes;
+        return [GetWinnerOnlyPrize(config), DeathrollPlacePrize.Nothing(), DeathrollPlacePrize.Nothing()];
+    }
 
-    public static string GetPrizeLabel(PluginConfiguration config, long? totalPotOverride = null)
+    private static DeathrollPlacePrize GetWinnerOnlyPrize(PluginConfiguration config)
     {
         var tournament = config.DeathrollTournamentSession;
         var session    = config.DeathrollSession;
         var cfg        = config.DeathrollTournament;
-        var prizeType  = tournament?.PrizeTypeAtStart ?? session?.PrizeType ?? cfg.PrizeType;
-        return prizeType switch
+        return new DeathrollPlacePrize
         {
-            DeathrollPrizeType.Item   => (tournament?.PrizeItemNameAtStart   ?? session?.PrizeItemName   ?? cfg.PrizeItemName).Trim(),
-            DeathrollPrizeType.Custom => (tournament?.PrizeCustomTextAtStart ?? session?.PrizeCustomText ?? cfg.PrizeCustomText).Trim(),
-            _                         => $"{totalPotOverride ?? ComputeTotalPot(config):N0} Gil",
+            Type         = tournament?.PrizeTypeAtStart         ?? session?.PrizeType         ?? cfg.PrizeType,
+            Percent      = 100,
+            ItemName     = tournament?.PrizeItemNameAtStart     ?? session?.PrizeItemName     ?? cfg.PrizeItemName,
+            ItemQuantity = tournament?.PrizeItemQuantityAtStart ?? session?.PrizeItemQuantity ?? cfg.PrizeItemQuantity,
+            CustomText   = tournament?.PrizeCustomTextAtStart   ?? session?.PrizeCustomText   ?? cfg.PrizeCustomText,
         };
     }
 
-    public void TryRecordWinnerPayout(string partnerName, long amountSent)
+    public static DeathrollPrizeType GetPlacePrizeType(PluginConfiguration config, int place) => GetPrizes(config)[place - 1].Type;
+
+    public static int GetPlacePrizePercent(PluginConfiguration config, int place)
+    {
+        var prize = GetPrizes(config)[place - 1];
+        return prize.WinsGil() ? prize.Percent : 0;
+    }
+
+    public string GetPlacePrizeLabel(int place) => GetPlacePrizeLabel(this.config, place);
+
+    public static string GetPlacePrizeLabel(PluginConfiguration config, int place)
+    {
+        var prize = GetPrizes(config)[place - 1];
+        if (!prize.WinsGil()) return prize.ItemOrCustomLabel();
+
+        var isPotStillGrowing = config.DeathrollTournamentSession == null;
+        if (isPotStillGrowing && HasPlacePrizes(config)) return prize.Describe();
+        return $"{ComputePlacePrize(config, place):N0} Gil";
+    }
+
+    public string GetPrizeLabel() => GetPrizeLabel(this.config);
+
+    public static string GetPrizeLabel(PluginConfiguration config)
+    {
+        if (!HasPlacePrizes(config)) return GetPlacePrizeLabel(config, 1);
+        if (DeathrollPlacePrizes.IsGilOnly(GetPrizes(config))) return BuildSharedPotLabel(config);
+        return BuildSeparatePrizesLabel(config);
+    }
+
+    private static string BuildSharedPotLabel(PluginConfiguration config)
+    {
+        var shares = new List<string>();
+        for (var place = 1; place <= DeathrollPlacePrizes.PlaceCount; place++)
+        {
+            var percent = GetPlacePrizePercent(config, place);
+            if (percent <= 0) continue;
+            shares.Add($"{DeathrollPodiumPlace.OrdinalFor(place)} {percent}%");
+        }
+        return $"{ComputeTotalPot(config):N0} Gil ({string.Join(", ", shares)})";
+    }
+
+    private static string BuildSeparatePrizesLabel(PluginConfiguration config)
+    {
+        var runnerUpPrizes = new List<string>();
+        for (var place = 2; place <= DeathrollPlacePrizes.PlaceCount; place++)
+        {
+            var label = GetPlacePrizeLabel(config, place);
+            if (label.Length == 0) continue;
+            runnerUpPrizes.Add($"{DeathrollPodiumPlace.OrdinalFor(place)} {label}");
+        }
+
+        var winnerPrize = GetPlacePrizeLabel(config, 1);
+        if (runnerUpPrizes.Count == 0) return winnerPrize;
+        return $"{winnerPrize} ({string.Join(", ", runnerUpPrizes)})";
+    }
+
+    public string? GetStartProblem()
+    {
+        var cfg = this.config.DeathrollTournament;
+        if (!cfg.HasSeparatePrizes()) return null;
+        return DeathrollPlacePrizes.FindProblem(cfg.GetPlacePrizes());
+    }
+
+    public List<DeathrollPodiumPlace> GetPodium() => GetPodium(this.config);
+
+    public static List<DeathrollPodiumPlace> GetPodium(PluginConfiguration config)
+    {
+        var podium = new List<DeathrollPodiumPlace>();
+        var state  = config.DeathrollTournamentSession;
+        if (state?.TournamentWinner == null) return podium;
+
+        podium.Add(BuildPodiumPlace(config, state, 1, state.TournamentWinner, state.WinnerPayoutGil));
+        if (!state.ThirdPlaceEnabledAtStart) return podium;
+
+        if (!string.IsNullOrEmpty(state.SecondPlace))
+            podium.Add(BuildPodiumPlace(config, state, 2, state.SecondPlace, state.SecondPlacePayoutGil));
+        if (!string.IsNullOrEmpty(state.ThirdPlace))
+            podium.Add(BuildPodiumPlace(config, state, 3, state.ThirdPlace, state.ThirdPlacePayoutGil));
+        return podium;
+    }
+
+    private static DeathrollPodiumPlace BuildPodiumPlace(PluginConfiguration config, DeathrollTournamentState state, int place, string playerName, long paidGil)
+    {
+        var prizeType  = GetPlacePrizeType(config, place);
+        var prizeGil   = ComputePlacePrize(config, place);
+        var isEmptyPot = prizeType == DeathrollPrizeType.Gil && prizeGil <= 0;
+        return new DeathrollPodiumPlace
+        {
+            Place        = place,
+            PlayerName   = playerName,
+            PrizeType    = prizeType,
+            PrizeLabel   = isEmptyPot ? string.Empty : GetPlacePrizeLabel(config, place),
+            PrizeGil     = prizeGil,
+            PaidGil      = paidGil,
+            IsPrizeGiven = state.PlacesGivenPrize.Contains(place),
+        };
+    }
+
+    public static long ComputePlacePrize(PluginConfiguration config, int place)
+        => DeathrollPlacePrizes.GilShareFor(GetPrizes(config), place, ComputeTotalPot(config));
+
+    public void SetPrizeGiven(int place, bool isGiven)
     {
         var state = this.config.DeathrollTournamentSession;
         if (state?.TournamentWinner == null) return;
-        if (state.PrizeTypeAtStart != DeathrollPrizeType.Gil) return;
-        if (!PlayerInfoService.StripWorld(state.TournamentWinner).Equals(partnerName, StringComparison.OrdinalIgnoreCase)) return;
-        state.WinnerPayoutGil += amountSent;
-        state.PayoutTransactionId = PayoutTransactionRecorder.Record(this.historyService, DeathrollGameIds.DisplayName, state.TournamentWinner, state.WinnerPayoutGil, state.PayoutTransactionId);
+        state.PlacesGivenPrize.Remove(place);
+        if (isGiven) state.PlacesGivenPrize.Add(place);
+        Save();
+    }
+
+    public long GetRemainingPrize(int place)
+    {
+        var podiumPlace = GetPodium().FirstOrDefault(p => p.Place == place);
+        if (podiumPlace == null) return 0;
+        return Math.Max(0L, podiumPlace.PrizeGil - podiumPlace.PaidGil);
+    }
+
+    public long TryRecordWinnerPayout(string partnerName, long amountSent)
+    {
+        var state = this.config.DeathrollTournamentSession;
+        if (state?.TournamentWinner == null) return amountSent;
+
+        var podiumPlace = GetPodium().FirstOrDefault(p => IsPaidPlaceFor(p, partnerName));
+        if (podiumPlace == null) return amountSent;
+
+        var prizeAmount = amountSent;
+        if (HasOutstandingBetPayout(state, partnerName))
+        {
+            var remainingPrize = Math.Max(0L, podiumPlace.PrizeGil - podiumPlace.PaidGil);
+            prizeAmount = Math.Min(amountSent, remainingPrize);
+        }
+        if (prizeAmount <= 0) return amountSent;
+
+        RecordPlacePayout(state, podiumPlace, prizeAmount);
         Save();
         SessionUpdated?.Invoke();
+        return amountSent - prizeAmount;
+    }
+
+    private static bool IsPaidPlaceFor(DeathrollPodiumPlace podiumPlace, string partnerName)
+    {
+        if (podiumPlace.PrizeType != DeathrollPrizeType.Gil) return false;
+        if (podiumPlace.Place != 1 && podiumPlace.PrizeGil <= 0) return false;
+        return PlayerInfoService.StripWorld(podiumPlace.PlayerName).Equals(partnerName, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static bool HasOutstandingBetPayout(DeathrollTournamentState state, string playerName)
+    {
+        return state.BetPayouts.Any(p => p.PaidGil < p.ShareGil && NamesMatch(p.BettorName, playerName));
+    }
+
+    private void RecordPlacePayout(DeathrollTournamentState state, DeathrollPodiumPlace podiumPlace, long amount)
+    {
+        var totalPaid = podiumPlace.PaidGil + amount;
+        switch (podiumPlace.Place)
+        {
+            case 1:
+                state.WinnerPayoutGil     = totalPaid;
+                state.PayoutTransactionId = PayoutTransactionRecorder.Record(
+                    this.historyService, DeathrollGameIds.DisplayName, podiumPlace.PlayerName, totalPaid, state.PayoutTransactionId);
+                break;
+            case 2:
+                state.SecondPlacePayoutGil           = totalPaid;
+                state.SecondPlacePayoutTransactionId = PayoutTransactionRecorder.Record(
+                    this.historyService, DeathrollGameIds.DisplayName, podiumPlace.PlayerName, totalPaid, state.SecondPlacePayoutTransactionId, "2nd Place Payout");
+                break;
+            case 3:
+                state.ThirdPlacePayoutGil           = totalPaid;
+                state.ThirdPlacePayoutTransactionId = PayoutTransactionRecorder.Record(
+                    this.historyService, DeathrollGameIds.DisplayName, podiumPlace.PlayerName, totalPaid, state.ThirdPlacePayoutTransactionId, "3rd Place Payout");
+                break;
+        }
     }
 
     public List<string> GetUnpaidRegisteredPlayers()
@@ -282,6 +454,20 @@ public sealed class DeathrollTournamentService
             .Where(p => !IsPaid(p))
             .Select(PlayerInfoService.StripWorld)
             .ToList();
+    }
+
+    public bool AreJoinRequestsPaused() => this.config.DeathrollSession?.JoinRequestsPaused == true;
+
+    public void PauseJoinRequests() => SetJoinRequestsPaused(true);
+
+    public void ResumeJoinRequests() => SetJoinRequestsPaused(false);
+
+    private void SetJoinRequestsPaused(bool isPaused)
+    {
+        var session = this.config.DeathrollSession;
+        if (session == null) return;
+        session.JoinRequestsPaused = isPaused;
+        Save();
     }
 
     public void AddPlayer(string playerEntry)
@@ -422,7 +608,11 @@ public sealed class DeathrollTournamentService
         var activeSession = this.config.DeathrollSession;
         var players = cfg.RegisteredPlayers.Where(IsPaid).ToList();
         if (players.Count < 2) return;
-        var rounds = GenerateBracket(players);
+        var thirdPlaceEnabled = activeSession?.ThirdPlaceMatchEnabled ?? cfg.ThirdPlaceMatchEnabled;
+        var placePrizes       = GetPlacePrizes(this.config);
+        var hasThirdPlace     = players.Count >= 3;
+        if (placePrizes.Count > 0 && !hasThirdPlace) placePrizes = DeathrollPlacePrizes.WithoutThirdPlace(placePrizes);
+        var rounds = GenerateBracket(players, thirdPlaceEnabled);
         var bestOf = cfg.BestOfPerRound.ToList();
         var state = new DeathrollTournamentState
         {
@@ -430,11 +620,16 @@ public sealed class DeathrollTournamentService
             BoostedPotAtStart       = activeSession?.BoostedPot ?? cfg.BoostedPot,
             PrizeTypeAtStart        = activeSession?.PrizeType       ?? cfg.PrizeType,
             PrizeItemNameAtStart    = activeSession?.PrizeItemName   ?? cfg.PrizeItemName,
+            PrizeItemQuantityAtStart = activeSession?.PrizeItemQuantity ?? cfg.PrizeItemQuantity,
             PrizeCustomTextAtStart  = activeSession?.PrizeCustomText ?? cfg.PrizeCustomText,
             PlayerCountAtStart      = players.Count,
             StartedAt               = DateTime.UtcNow,
             Rounds                  = rounds,
             BestOfPerRound          = bestOf,
+            ThirdPlaceEnabledAtStart  = thirdPlaceEnabled,
+            ThirdPlaceBestOfAtStart   = Math.Max(1, cfg.ThirdPlaceBestOf),
+            ThirdPlaceMatch           = thirdPlaceEnabled && players.Count >= 4 ? new BracketMatch() : null,
+            PlacePrizesAtStart        = placePrizes.ToList(),
         };
         PositionToNextActiveMatch(state);
         TournamentStarted?.Invoke(state);
@@ -454,7 +649,7 @@ public sealed class DeathrollTournamentService
     {
         var state = this.config.DeathrollTournamentSession;
         if (state == null || state.ActiveMatchPhase != MatchPhase.NotStarted) return;
-        var match = GetCurrentMatch(state);
+        var match = state.CurrentMatch();
         state.ActiveMatchPhase   = MatchPhase.DeterminingOrder;
         state.OrderRollPlayer1   = 0;
         state.OrderRollPlayer2   = 0;
@@ -493,7 +688,7 @@ public sealed class DeathrollTournamentService
     {
         var state = this.config.DeathrollTournamentSession;
         if (state == null) return;
-        var match = GetCurrentMatch(state);
+        var match = state.CurrentMatch();
         if (match == null || match.IsResolved) return;
         SetMatchWinner(state, match, playerEntry);
         Save();
@@ -515,10 +710,34 @@ public sealed class DeathrollTournamentService
         for (var r = roundIdx + 1; r < state.Rounds.Count; r++)
             foreach (var m in state.Rounds[r])
                 ReplaceInMatch(m, oldPlayer, newPlayer);
+        if (roundIdx < state.Rounds.Count - 1)
+            ReplaceInThirdPlace(state, oldPlayer, newPlayer);
         if (!string.IsNullOrEmpty(state.CurrentTurnPlayerName) && NamesMatch(state.CurrentTurnPlayerName, oldPlayer))
             state.CurrentTurnPlayerName = newPlayer;
         Save();
         SessionUpdated?.Invoke();
+    }
+
+    public void SwapPlayerInThirdPlaceMatch(bool isPlayer1, string newPlayer)
+    {
+        var state = this.config.DeathrollTournamentSession;
+        var match = state?.ThirdPlaceMatch;
+        if (state == null || match == null) return;
+        var oldPlayer = isPlayer1 ? match.Player1 : match.Player2;
+        if (string.IsNullOrEmpty(oldPlayer) || NamesMatch(oldPlayer, newPlayer)) return;
+        ReplaceInThirdPlace(state, oldPlayer, newPlayer);
+        if (state.IsThirdPlaceMatchActive && NamesMatch(state.CurrentTurnPlayerName, oldPlayer))
+            state.CurrentTurnPlayerName = newPlayer;
+        Save();
+        SessionUpdated?.Invoke();
+    }
+
+    private static void ReplaceInThirdPlace(DeathrollTournamentState state, string oldPlayer, string newPlayer)
+    {
+        if (state.ThirdPlaceMatch != null)
+            ReplaceInMatch(state.ThirdPlaceMatch, oldPlayer, newPlayer);
+        if (!string.IsNullOrEmpty(state.ThirdPlace) && NamesMatch(state.ThirdPlace, oldPlayer))
+            state.ThirdPlace = newPlayer;
     }
 
     private static void ReplaceInMatch(BracketMatch match, string oldPlayer, string newPlayer)
@@ -533,15 +752,14 @@ public sealed class DeathrollTournamentService
     {
         var state = this.config.DeathrollTournamentSession;
         if (state == null) return;
-        var match = GetCurrentMatch(state);
+        var match = state.CurrentMatch();
         if (match == null || match.IsResolved || state.ActiveMatchPhase == MatchPhase.MatchComplete) return;
         var winnerIsP1 = NamesMatch(playerEntry, match.Player1);
         if (winnerIsP1)
             state.ActiveMatchPlayer1Wins++;
         else
             state.ActiveMatchPlayer2Wins++;
-        var roundIdx   = state.CurrentRoundIndex;
-        var bestOf     = roundIdx < state.BestOfPerRound.Count ? state.BestOfPerRound[roundIdx] : 1;
+        var bestOf     = state.CurrentBestOf();
         var winsNeeded = bestOf / 2 + 1;
         if (state.ActiveMatchPlayer1Wins >= winsNeeded)
             SetMatchWinner(state, match, match.Player1);
@@ -583,9 +801,8 @@ public sealed class DeathrollTournamentService
         var state = this.config.DeathrollTournamentSession;
         if (state == null || state.ActiveMatchPhase != MatchPhase.MatchComplete) return false;
         if (state.TournamentWinner != null) return false;
-        var next = FindNextActiveMatch(state);
-        if (next == null) return false;
-        var nextMatch = state.Rounds[next.Value.r][next.Value.m];
+        var nextMatch = FindNextMatch(state);
+        if (nextMatch == null) return false;
         if (!NamesMatch(senderName, nextMatch.Player1) && !NamesMatch(senderName, nextMatch.Player2)) return false;
         NextMatchCatchTriggered?.Invoke();
         MoveToNextMatch();
@@ -600,7 +817,7 @@ public sealed class DeathrollTournamentService
         if (rollMax != 10) return false;
         var state = this.config.DeathrollTournamentSession;
         if (state == null || state.ActiveMatchPhase != MatchPhase.GameOver) return false;
-        var match = GetCurrentMatch(state);
+        var match = state.CurrentMatch();
         if (match == null || match.IsResolved) return false;
         if (!NamesMatch(senderName, match.Player1) && !NamesMatch(senderName, match.Player2)) return false;
         StartNextGame();
@@ -611,7 +828,7 @@ public sealed class DeathrollTournamentService
     private void HandleOrderRoll(DeathrollTournamentState state, string senderName, int rollValue, int rollMax)
     {
         if (rollMax != 10) return;
-        var match = GetCurrentMatch(state);
+        var match = state.CurrentMatch();
         if (match == null) return;
         var p1 = PlayerInfoService.StripWorld(match.Player1);
         var p2 = PlayerInfoService.StripWorld(match.Player2);
@@ -658,7 +875,7 @@ public sealed class DeathrollTournamentService
         if (!NamesMatch(senderName, state.CurrentTurnPlayerName)) return;
         if (state.CurrentDeathrollMax == 0 && rollMax != 0) return;
         if (state.CurrentDeathrollMax != 0 && rollMax != state.CurrentDeathrollMax) return;
-        var match = GetCurrentMatch(state);
+        var match = state.CurrentMatch();
         if (match == null) return;
         state.ActiveRollLog.Add(new DeathrollEntry
         {
@@ -688,8 +905,7 @@ public sealed class DeathrollTournamentService
             state.ActiveMatchPlayer2Wins++;
         else
             state.ActiveMatchPlayer1Wins++;
-        var roundIdx    = state.CurrentRoundIndex;
-        var bestOf      = roundIdx < state.BestOfPerRound.Count ? state.BestOfPerRound[roundIdx] : 1;
+        var bestOf      = state.CurrentBestOf();
         var winsNeeded  = bestOf / 2 + 1;
         if (state.ActiveMatchPlayer1Wins >= winsNeeded)
             SetMatchWinner(state, match, match.Player1);
@@ -717,20 +933,45 @@ public sealed class DeathrollTournamentService
         match.Player2Wins = state.ActiveMatchPlayer2Wins;
         match.IsResolved  = true;
         state.ActiveMatchPhase = MatchPhase.MatchComplete;
+        if (state.IsThirdPlaceMatchActive)
+        {
+            state.ThirdPlace = winner;
+            MatchWon?.Invoke(winner, loser, winnerWins, loserWins);
+            MatchCompleted?.Invoke();
+            return;
+        }
         var roundIdx  = state.CurrentRoundIndex;
         var matchIdx  = state.CurrentMatchIndex;
         AdvanceWinner(state.Rounds, roundIdx, matchIdx, winner);
+        PlaceSemiFinalLoser(state, roundIdx, matchIdx, loser);
         MatchWon?.Invoke(winner, loser, winnerWins, loserWins);
         if (roundIdx + 1 >= state.Rounds.Count || state.Rounds[roundIdx + 1].All(m => m.IsResolved))
         {
             if (FindNextActiveMatch(state) == null)
             {
+                state.SecondPlace      = loser;
                 state.TournamentWinner = winner;
                 TournamentWon?.Invoke(winner, ComputeTotalPot());
                 return;
             }
         }
         MatchCompleted?.Invoke();
+    }
+
+    private static void PlaceSemiFinalLoser(DeathrollTournamentState state, int roundIdx, int matchIdx, string loser)
+    {
+        if (!state.ThirdPlaceEnabledAtStart) return;
+        var semiFinalRoundIdx = state.Rounds.Count - 2;
+        if (roundIdx != semiFinalRoundIdx) return;
+        if (state.ThirdPlaceMatch == null)
+        {
+            state.ThirdPlace = loser;
+            return;
+        }
+        if (matchIdx == 0)
+            state.ThirdPlaceMatch.Player1 = loser;
+        else
+            state.ThirdPlaceMatch.Player2 = loser;
     }
 
     private static void AdvanceWinner(List<List<BracketMatch>> rounds, int fromRound, int fromMatch, string winner)
@@ -758,10 +999,27 @@ public sealed class DeathrollTournamentService
 
     private static void PositionToNextActiveMatch(DeathrollTournamentState state)
     {
+        state.IsThirdPlaceMatchActive = IsThirdPlaceMatchNext(state);
+        if (state.IsThirdPlaceMatchActive) return;
         var next = FindNextActiveMatch(state);
         if (next == null) return;
         state.CurrentRoundIndex = next.Value.r;
         state.CurrentMatchIndex = next.Value.m;
+    }
+
+    private static bool IsThirdPlaceMatchNext(DeathrollTournamentState state)
+    {
+        var match = state.ThirdPlaceMatch;
+        if (match == null || match.IsResolved) return false;
+        return !string.IsNullOrEmpty(match.Player1) && !string.IsNullOrEmpty(match.Player2);
+    }
+
+    private static BracketMatch? FindNextMatch(DeathrollTournamentState state)
+    {
+        if (IsThirdPlaceMatchNext(state)) return state.ThirdPlaceMatch;
+        var next = FindNextActiveMatch(state);
+        if (next == null) return null;
+        return state.Rounds[next.Value.r][next.Value.m];
     }
 
     private static (int r, int m)? FindNextActiveMatch(DeathrollTournamentState state)
@@ -779,11 +1037,10 @@ public sealed class DeathrollTournamentService
         return null;
     }
 
-    private static List<List<BracketMatch>> GenerateBracket(List<string> players)
+    private static List<List<BracketMatch>> GenerateBracket(List<string> players, bool spreadByes)
     {
         var size   = BracketMath.NextPowerOf2(players.Count);
-        var padded = players.ToList();
-        while (padded.Count < size) padded.Add(DeathrollGameIds.ByeSlot);
+        var padded = spreadByes ? PadWithSpreadByes(players, size) : PadWithTrailingByes(players, size);
         var rounds  = new List<List<BracketMatch>>();
         var firstRound = new List<BracketMatch>();
         for (var i = 0; i < size; i += 2)
@@ -803,6 +1060,34 @@ public sealed class DeathrollTournamentService
         }
         PropagateInitialByes(rounds);
         return rounds;
+    }
+
+    private static List<string> PadWithTrailingByes(List<string> players, int size)
+    {
+        var padded = players.ToList();
+        while (padded.Count < size) padded.Add(DeathrollGameIds.ByeSlot);
+        return padded;
+    }
+
+    private static List<string> PadWithSpreadByes(List<string> players, int size)
+    {
+        var matchCount = size / 2;
+        var byeMatches = BracketMath.SpreadByeMatches(matchCount, size - players.Count);
+        var padded     = new List<string>(size);
+        var nextPlayer = 0;
+        for (var matchIdx = 0; matchIdx < matchCount; matchIdx++)
+        {
+            padded.Add(players[nextPlayer]);
+            nextPlayer++;
+            if (byeMatches.Contains(matchIdx))
+            {
+                padded.Add(DeathrollGameIds.ByeSlot);
+                continue;
+            }
+            padded.Add(players[nextPlayer]);
+            nextPlayer++;
+        }
+        return padded;
     }
 
     private static void AutoResolveIfBye(BracketMatch match)
@@ -836,14 +1121,6 @@ public sealed class DeathrollTournamentService
         state.ActiveMatchPlayer1Wins = 0;
         state.ActiveMatchPlayer2Wins = 0;
         state.ActiveMatchPhase       = MatchPhase.NotStarted;
-    }
-
-    private static BracketMatch? GetCurrentMatch(DeathrollTournamentState state)
-    {
-        var r = state.CurrentRoundIndex;
-        var m = state.CurrentMatchIndex;
-        if (r >= state.Rounds.Count || m >= state.Rounds[r].Count) return null;
-        return state.Rounds[r][m];
     }
 
     internal static bool NamesMatch(string a, string b)

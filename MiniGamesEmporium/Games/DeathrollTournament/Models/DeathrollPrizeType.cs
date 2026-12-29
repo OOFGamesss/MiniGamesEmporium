@@ -5,5 +5,6 @@ public enum DeathrollPrizeType
 {
     Gil,
     Item,
-    Custom
+    Custom,
+    None
 }

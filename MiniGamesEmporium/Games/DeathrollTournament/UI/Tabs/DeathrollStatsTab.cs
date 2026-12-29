@@ -3,7 +3,10 @@ using Dalamud.Interface;
 using Dalamud.Interface.Utility.Raii;
 using MiniGamesEmporium.Config;
 using MiniGamesEmporium.Games.DeathrollTournament.Actions;
+using MiniGamesEmporium.Games.DeathrollTournament.Models;
 using MiniGamesEmporium.Games.DeathrollTournament.Services;
+using MiniGamesEmporium.Games.DeathrollTournament.State;
+using MiniGamesEmporium.Games.DeathrollTournament.Utility;
 using MiniGamesEmporium.Services;
 using MiniGamesEmporium.UI.Components;
 using System.Numerics;
@@ -27,18 +30,21 @@ public sealed class DeathrollStatsTab
         this.historyService   = historyService;
     }
 
-    private static float ChildHeight(bool isGilPrize)
+    private static float ChildHeight(bool isGilPrize, bool hasPlacePrizes)
     {
         var rowH     = ImGui.GetTextLineHeight() + ImGui.GetStyle().CellPadding.Y * 2f;
         var inputH   = ImGui.GetFrameHeight()    + ImGui.GetStyle().CellPadding.Y * 2f;
-        var rowCount = isGilPrize ? 5 : 4;
+        var rowCount = 3;
+        if (isGilPrize) rowCount += 2;
+        if (hasPlacePrizes) rowCount += DeathrollPlacePrizes.PlaceCount;
+        if (!isGilPrize && !hasPlacePrizes) rowCount += 1;
         var height   = rowCount * rowH + ImGui.GetStyle().WindowPadding.Y * 2f + 4f;
         if (isGilPrize) height += inputH;
         return height;
     }
 
-    public static float GetInlineHeight(bool isGilPrize) =>
-        ChildHeight(isGilPrize) + ImGui.GetStyle().ItemSpacing.Y * 2f;
+    public static float GetInlineHeight(bool isGilPrize, bool hasPlacePrizes) =>
+        ChildHeight(isGilPrize, hasPlacePrizes) + ImGui.GetStyle().ItemSpacing.Y * 2f;
 
     public void DrawInline()
     {
@@ -48,44 +54,64 @@ public sealed class DeathrollStatsTab
         var tournament    = this.config.DeathrollTournamentSession;
         var entryCost  = tournament?.EntryCostAtStart  ?? activeSession?.EntryCost  ?? cfg.EntryCost;
         var boostedPot = tournament?.BoostedPotAtStart ?? activeSession?.BoostedPot ?? cfg.BoostedPot;
-        var isGilPrize = this.deathrollService.IsGilPrize();
+        var isGilPrize     = this.deathrollService.IsGilPrize();
+        var hasPlacePrizes = this.deathrollService.HasPlacePrizes();
         ImGui.Spacing();
-        using var child = ImRaii.Child("##DeathrollStatsPanel", new Vector2(-1, ChildHeight(isGilPrize)), true);
+        using var child = ImRaii.Child("##DeathrollStatsPanel", new Vector2(-1, ChildHeight(isGilPrize, hasPlacePrizes)), true);
         if (!child.Success) return;
         using var table = ImRaii.Table("##DeathrollStatsTable", 3, ImGuiTableFlags.None, new Vector2(-1, 0));
         if (!table.Success) return;
         ImGui.TableSetupColumn("##DSLabel",  ImGuiTableColumnFlags.WidthStretch);
         ImGui.TableSetupColumn("##DSAction", ImGuiTableColumnFlags.WidthFixed, 130f);
         ImGui.TableSetupColumn("##DSValue",  ImGuiTableColumnFlags.WidthFixed, 180f);
-        DrawPotOrPrizeRow(totalPot, isGilPrize);
+        if (isGilPrize)
+            DrawRow("Total Pot", $"{totalPot:N0} Gil", EmporiumNeonTheme.WinGold);
+        DrawPrizeRows(isGilPrize, hasPlacePrizes);
         if (isGilPrize)
             DrawRow("Boosted Pot", $"{boostedPot:N0} Gil",         EmporiumNeonTheme.WinGold);
         DrawRow("Entry Cost",  $"{entryCost:N0} Gil",              EmporiumNeonTheme.DeathrollTournamentPink);
         var players = tournament?.PlayerCountAtStart ?? cfg.PaidPlayers.Count;
         DrawRow("Players",     players.ToString(),                  EmporiumNeonTheme.NeonCyan);
-        var roundLabel = tournament != null
-            ? $"Round {tournament.CurrentRoundIndex + 1} of {tournament.Rounds.Count}"
-            : "Not started";
-        DrawRow("Round",       roundLabel,                          EmporiumNeonTheme.NeonMagenta);
+        DrawRow("Round",       GetRoundLabel(tournament),                          EmporiumNeonTheme.NeonMagenta);
         if (isGilPrize)
             DrawDonationRow();
     }
 
-    private void DrawPotOrPrizeRow(long totalPot, bool isGilPrize)
+    private static string GetRoundLabel(DeathrollTournamentState? tournament)
     {
+        if (tournament == null) return "Not started";
+        if (tournament.IsThirdPlaceMatchActive) return tournament.CurrentRoundLabel();
+        return $"Round {tournament.CurrentRoundIndex + 1} of {tournament.Rounds.Count}";
+    }
+
+    private void DrawPrizeRows(bool isGilPrize, bool hasPlacePrizes)
+    {
+        if (!hasPlacePrizes)
+        {
+            if (isGilPrize) return;
+            DrawPrizeRow("Prize", this.deathrollService.GetPrizeLabel(), "(not set)");
+            return;
+        }
+
+        for (var place = 1; place <= DeathrollPlacePrizes.PlaceCount; place++)
+        {
+            var heading = $"{DeathrollPodiumPlace.OrdinalFor(place)} Prize";
+            DrawPrizeRow(heading, this.deathrollService.GetPlacePrizeLabel(place), "None");
+        }
+    }
+
+    private static void DrawPrizeRow(string heading, string prizeLabel, string emptyText)
+    {
+        var text = prizeLabel.Length == 0 ? emptyText : prizeLabel;
         ImGui.TableNextRow();
         ImGui.TableSetColumnIndex(0);
-        ImGui.TextDisabled(isGilPrize ? "Total Pot" : "Prize");
+        ImGui.TextDisabled(heading);
         ImGui.TableSetColumnIndex(2);
-        if (isGilPrize)
-        {
-            ImGui.TextColored(EmporiumNeonTheme.WinGold, $"{totalPot:N0} Gil");
-        }
-        else
-        {
-            var prizeLabel = this.deathrollService.GetPrizeLabel();
-            ImGui.TextColored(EmporiumNeonTheme.WinGold, string.IsNullOrWhiteSpace(prizeLabel) ? "(not set)" : prizeLabel);
-        }
+        var availableWidth = ImGui.GetContentRegionAvail().X;
+        ImGui.TextColored(EmporiumNeonTheme.WinGold, UIHelper.FitText(text, availableWidth));
+        var isShortened = ImGui.CalcTextSize(text).X > availableWidth;
+        if (isShortened && ImGui.IsItemHovered())
+            ImGui.SetTooltip(text);
     }
 
     private void DrawDonationRow()

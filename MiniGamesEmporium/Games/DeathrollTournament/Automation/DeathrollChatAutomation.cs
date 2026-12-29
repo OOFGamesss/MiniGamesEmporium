@@ -44,7 +44,7 @@ public sealed class DeathrollChatAutomation : IDisposable
     private void OnTournamentWon(string winner, long totalPot)
     {
         if (!this.config.DeathrollTournament.Chat.AutoAnnounceWinner) return;
-        AnnounceTournamentWinner.Execute(winner, totalPot, this.config, this.chatQueue);
+        AnnounceTournamentWinner.Execute(winner, this.config, this.chatQueue);
     }
 
     private void OnOrderRollTied(int tiedValue)

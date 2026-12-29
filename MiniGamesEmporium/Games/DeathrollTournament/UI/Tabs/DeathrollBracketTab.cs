@@ -13,6 +13,7 @@ using MiniGamesEmporium.Games.DeathrollTournament.Models;
 using MiniGamesEmporium.Games.DeathrollTournament.State;
 using MiniGamesEmporium.Games.DeathrollTournament.Utility;
 using MiniGamesEmporium.Games.DeathrollTournament.Webview;
+using MiniGamesEmporium.Games.DeathrollTournament.UI.Components;
 using MiniGamesEmporium.UI.Components;
 using MiniGamesEmporium.Utility;
 using System;
@@ -43,6 +44,10 @@ public sealed class DeathrollBracketTab
     private static readonly Vector4 GoldColour        = new(1f, 0.84f, 0f, 1f);
     private static readonly Vector4 CardAccent       = EmporiumNeonTheme.DeathrollTournamentPink;
     private static readonly Vector4 CardTitle        = EmporiumNeonTheme.Secondary(CardAccent);
+    private static readonly Vector4 SilverColour     = new(0.80f, 0.84f, 0.90f, 1f);
+    private static readonly Vector4 BronzeColour     = new(0.86f, 0.55f, 0.28f, 1f);
+    private static readonly Vector4 PodiumTextColour = new(0.04f, 0.04f, 0.05f, 1f);
+    private const int ThirdPlaceRoundIdx = -1;
     private const float RightPaneW  = 300f;
     private const float BestOfPaneW = 240f;
     private const float TrophySide  = 140f;
@@ -197,6 +202,7 @@ public sealed class DeathrollBracketTab
                 this.deathrollService.ShufflePlayers();
         }
         DrawPreSignUpInput();
+        DrawJoinRequestsToggle();
         DrawWebRequests();
         ImGui.Spacing();
         var tableH = MathF.Max(24f, availH - (ImGui.GetCursorPosY() - startY));
@@ -518,7 +524,25 @@ public sealed class DeathrollBracketTab
             }
             ImGui.TextDisabled($"Best of {list[i]}  (need {list[i] / 2 + 1} win(s))");
         }
+        DrawThirdPlaceBestOf(players);
         ImGui.PopTextWrapPos();
+    }
+
+    private void DrawThirdPlaceBestOf(int players)
+    {
+        var isEnabled = this.config.DeathrollSession?.ThirdPlaceMatchEnabled ?? false;
+        if (!isEnabled) return;
+        if (players == 2)
+        {
+            ImGui.TextDisabled("3rd place needs at least 3 players.");
+            return;
+        }
+        if (players == 3)
+        {
+            ImGui.TextDisabled("With 3 players, the semi-final loser takes 3rd place without a match.");
+            return;
+        }
+        DeathrollThirdPlaceBestOfField.Draw(this.config, "Bracket");
     }
 
     private void DrawStartTournamentButton()
@@ -671,6 +695,21 @@ public sealed class DeathrollBracketTab
         if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled)) ImGui.SetTooltip("Pre-sign-up a player who is not currently nearby");
     }
 
+    private void DrawJoinRequestsToggle()
+    {
+        var isPaused         = this.deathrollService.AreJoinRequestsPaused();
+        var isKeywordEnabled = this.config.DeathrollTournament.AutoJoinKeyword;
+        var isWebSessionLive = this.webviewService.SessionId != null;
+        if (!isPaused && !isKeywordEnabled && !isWebSessionLive) return;
+
+        var clicked = JoinRequestsToggle.Draw(isPaused, "##DRJoinRequestsToggle");
+        if (!clicked) return;
+        if (isPaused)
+            this.deathrollService.ResumeJoinRequests();
+        else
+            this.deathrollService.PauseJoinRequests();
+    }
+
     private void DrawWebRequests()
     {
         if (this.webviewService.SessionId == null) return;
@@ -773,6 +812,11 @@ public sealed class DeathrollBracketTab
                       + style.WindowPadding.Y * 2f;
         var gapH      = MathF.Max(0, firstCount - 1) * spacing;
         var matchBoxH = MathF.Max(MinCardH, MathF.Min(200f, (height - overhead - gapH) / MathF.Max(1, firstCount)));
+        if (state.ThirdPlaceMatch != null)
+        {
+            var thirdPlaceBoxH = ComputeBoxHeightWithThirdPlace(height - overhead, firstCount);
+            matchBoxH = MathF.Max(MinCardH, MathF.Min(matchBoxH, thirdPlaceBoxH));
+        }
         var colW      = MathF.Max(MinCardW, paneW / MathF.Max(1, roundCount));
 
         using var pane = ImRaii.Child("##DRBracketPane", new Vector2(-1f, height), false, ImGuiWindowFlags.HorizontalScrollbar);
@@ -785,6 +829,18 @@ public sealed class DeathrollBracketTab
         ImGui.Spacing();
         DrawAllRounds(state, matchBoxH, colW);
     }
+
+    private static float ComputeBoxHeightWithThirdPlace(float availableHeight, int firstRoundCount)
+    {
+        var spacing          = ImGui.GetStyle().ItemSpacing.Y;
+        var halfBracketRows  = firstRoundCount * 0.5f;
+        var fixedHeight      = ThirdPlaceHeadingHeight() + spacing * 3f + halfBracketRows * spacing;
+        var boxesBelowCentre = halfBracketRows + 1.5f;
+        return (availableHeight - fixedHeight) / boxesBelowCentre;
+    }
+
+    private static float ThirdPlaceHeadingHeight() =>
+        ImGui.GetTextLineHeightWithSpacing() + ImGui.GetStyle().ItemSpacing.Y * 2f;
 
     private void DrawAllRounds(DeathrollTournamentState state, float matchBoxH, float colW)
     {
@@ -816,10 +872,23 @@ public sealed class DeathrollBracketTab
         var span          = matches.Count > 0 ? firstRoundMatchCount / matches.Count : 1;
         for (var m = 0; m < matches.Count; m++)
         {
-            var isCurrent = roundIdx == state.CurrentRoundIndex && m == state.CurrentMatchIndex;
+            var isCurrent = state.IsCurrentMatch(roundIdx, m);
             ImGui.SetCursorPosY(contentStartY + m * span * slotH + (span * slotH - matchBoxH) * 0.5f);
             DrawMatchBox(state, matches[m], isCurrent, roundIdx, m, matchBoxW, matchBoxH);
         }
+        if (roundIdx == state.Rounds.Count - 1)
+            DrawThirdPlaceMatch(state, matchBoxW, matchBoxH);
+    }
+
+    private void DrawThirdPlaceMatch(DeathrollTournamentState state, float matchBoxW, float matchBoxH)
+    {
+        var match = state.ThirdPlaceMatch;
+        if (match == null) return;
+        ImGui.Spacing();
+        ImGui.TextColored(BronzeColour, $"3rd Place (BO{state.ThirdPlaceBestOfAtStart})");
+        ImGui.Separator();
+        ImGui.Spacing();
+        DrawMatchBox(state, match, state.IsThirdPlaceMatchActive, ThirdPlaceRoundIdx, 0, matchBoxW, matchBoxH);
     }
 
     private void DrawMatchBox(DeathrollTournamentState state, BracketMatch match, bool isCurrent, int roundIdx, int matchIdx, float matchBoxW, float matchBoxH)
@@ -837,8 +906,8 @@ public sealed class DeathrollBracketTab
         var padX     = ImGui.GetStyle().WindowPadding.X;
         var padY     = ImGui.GetStyle().WindowPadding.Y;
         var innerW   = MathF.Max(10f, boxW - padX * 2f - 2f);
-        var p1Label  = TruncateName(FormatSlot(match.Player1), innerW);
-        var p2Label  = TruncateName(FormatSlot(match.Player2), innerW);
+        var p1Label  = UIHelper.FitText(FormatSlot(match.Player1), innerW);
+        var p2Label  = UIHelper.FitText(FormatSlot(match.Player2), innerW);
         var p1Colour = GetPlayerColour(match, isP1: true,  isCurrent, state);
         var p2Colour = GetPlayerColour(match, isP1: false, isCurrent, state);
 
@@ -1041,8 +1110,7 @@ public sealed class DeathrollBracketTab
             var roundWinner = isLoserP1 ? match.Player2 : match.Player1;
             var winnerWins  = isLoserP1 ? state.ActiveMatchPlayer2Wins : state.ActiveMatchPlayer1Wins;
             var loserWins   = isLoserP1 ? state.ActiveMatchPlayer1Wins : state.ActiveMatchPlayer2Wins;
-            var roundIdx    = state.CurrentRoundIndex;
-            var bestOf      = roundIdx < state.BestOfPerRound.Count ? state.BestOfPerRound[roundIdx] : 1;
+            var bestOf      = state.CurrentBestOf();
             var gamesLeft   = bestOf - (state.ActiveMatchPlayer1Wins + state.ActiveMatchPlayer2Wins);
             using (UIHelper.PushOrangeButtonColours())
                 if (row.Button(FontAwesomeIcon.Trophy, "Announce Round Win", "##DRShoutRoundWin"))
@@ -1068,7 +1136,7 @@ public sealed class DeathrollBracketTab
     private void DrawManualWinnerButtons(DeathrollTournamentState state, BracketMatch match)
     {
         if (state.ActiveMatchPhase == MatchPhase.MatchComplete || match.IsResolved) return;
-        var bestOf = state.CurrentRoundIndex < state.BestOfPerRound.Count ? state.BestOfPerRound[state.CurrentRoundIndex] : 1;
+        var bestOf = state.CurrentBestOf();
         ImGui.Spacing();
         var p1 = PlayerInfoService.StripWorld(match.Player1);
         var p2 = PlayerInfoService.StripWorld(match.Player2);
@@ -1195,7 +1263,10 @@ public sealed class DeathrollBracketTab
 
     private void ApplySwap(int roundIdx, int matchIdx, bool isPlayer1, string player)
     {
-        this.deathrollService.SwapPlayerInBracket(roundIdx, matchIdx, isPlayer1, player);
+        if (roundIdx == ThirdPlaceRoundIdx)
+            this.deathrollService.SwapPlayerInThirdPlaceMatch(isPlayer1, player);
+        else
+            this.deathrollService.SwapPlayerInBracket(roundIdx, matchIdx, isPlayer1, player);
         this.swapFilter = string.Empty;
         ImGui.CloseCurrentPopup();
     }
@@ -1205,6 +1276,7 @@ public sealed class DeathrollBracketTab
         var active = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         if (!string.IsNullOrEmpty(state.TournamentWinner))
             active.Add(PlayerInfoService.StripWorld(state.TournamentWinner));
+        AddThirdPlaceContenders(state, active);
         foreach (var round in state.Rounds)
             foreach (var match in round)
             {
@@ -1234,6 +1306,19 @@ public sealed class DeathrollBracketTab
         return result;
     }
 
+    private static void AddThirdPlaceContenders(DeathrollTournamentState state, HashSet<string> active)
+    {
+        if (!string.IsNullOrEmpty(state.ThirdPlace))
+        {
+            active.Add(PlayerInfoService.StripWorld(state.ThirdPlace));
+            return;
+        }
+        var match = state.ThirdPlaceMatch;
+        if (match == null) return;
+        if (IsRealPlayer(match.Player1)) active.Add(PlayerInfoService.StripWorld(match.Player1));
+        if (IsRealPlayer(match.Player2)) active.Add(PlayerInfoService.StripWorld(match.Player2));
+    }
+
     private static bool IsRealPlayer(string slot) =>
         !string.IsNullOrEmpty(slot) && !DeathrollGameIds.IsBye(slot);
 
@@ -1246,7 +1331,9 @@ public sealed class DeathrollBracketTab
                 if (NameMatchesSlot(nearbyName, match.Player1)) return true;
                 if (NameMatchesSlot(nearbyName, match.Player2)) return true;
             }
-        return false;
+        var thirdPlaceMatch = state.ThirdPlaceMatch;
+        if (thirdPlaceMatch == null) return false;
+        return NameMatchesSlot(nearbyName, thirdPlaceMatch.Player1) || NameMatchesSlot(nearbyName, thirdPlaceMatch.Player2);
     }
 
     private static bool NameMatchesSlot(string name, string slot)
@@ -1263,18 +1350,30 @@ public sealed class DeathrollBracketTab
 
         ImGui.Spacing();
 
-        var winnerName = PlayerInfoService.StripWorld(state.TournamentWinner ?? string.Empty);
-        var isGilPrize = this.deathrollService.IsGilPrize();
-        var pot        = this.deathrollService.ComputeTotalPot();
+        var winnerName     = PlayerInfoService.StripWorld(state.TournamentWinner ?? string.Empty);
+        var isGilPrize     = this.deathrollService.IsGilPrize();
+        var pot            = this.deathrollService.ComputeTotalPot();
+        var hasPlacePrizes = this.deathrollService.HasPlacePrizes();
 
         this.card.Draw("##DRTournamentDoneCard", "Tournament Complete", CardAccent, CardTitle,
-            () => DrawTournamentSummaryBody(isGilPrize, pot));
+            () => DrawTournamentSummaryBody(isGilPrize, hasPlacePrizes, pot));
+
+        var podium = this.deathrollService.GetPodium();
+        if (state.ThirdPlaceEnabledAtStart)
+        {
+            this.card.Draw("##DRPodiumCard", "Podium", CardAccent, GoldColour, () => DrawPodiumBody(state, podium));
+            if (hasPlacePrizes)
+            {
+                DrawPlacePayouts(podium);
+                return;
+            }
+        }
 
         this.card.Draw($"##DRWinnerCard_{winnerName}", winnerName, CardAccent, GoldColour,
-            () => DrawWinnerPayoutBody(state, winnerName, isGilPrize, pot));
+            () => DrawWinnerPayoutBody(state, podium[0], winnerName, isGilPrize, pot));
     }
 
-    private void DrawTournamentSummaryBody(bool isGilPrize, long pot)
+    private void DrawTournamentSummaryBody(bool isGilPrize, bool hasPlacePrizes, long pot)
     {
         DrawTrophy();
         ImGui.Spacing();
@@ -1284,10 +1383,184 @@ public sealed class DeathrollBracketTab
             UIHelper.CentreTextScaled($"Total Pot: {pot:N0} Gil", GoldColour, 1.3f);
             return;
         }
+        if (hasPlacePrizes) return;
 
         var prizeLabel = this.deathrollService.GetPrizeLabel();
         if (string.IsNullOrWhiteSpace(prizeLabel)) prizeLabel = "(not set)";
         UIHelper.CentreTextScaled($"Prize: {prizeLabel}", GoldColour, 1.3f);
+    }
+
+    private void DrawPodiumBody(DeathrollTournamentState state, List<DeathrollPodiumPlace> podium)
+    {
+        DrawPodiumBlocks(podium);
+        if (this.config.DeathrollTournament.Chat.AutoAnnounceWinner) return;
+        ImGui.Spacing();
+        using var yellow = UIHelper.PushButtonColours(YellowButton, YellowButtonHovered, YellowButtonActive);
+        if (UIHelper.CentredIconTextButton(FontAwesomeIcon.Bullhorn, "Announce Podium", "##DRAnnPodium"))
+            AnnounceTournamentWinner.Execute(state.TournamentWinner ?? string.Empty, this.config, this.chatQueue);
+    }
+
+    private static void DrawPodiumBlocks(List<DeathrollPodiumPlace> podium)
+    {
+        var scale      = ImGuiHelpers.GlobalScale;
+        var gap        = 10f * scale;
+        var available  = ImGui.GetContentRegionAvail().X;
+        var blockW     = MathF.Min(190f * scale, (available - gap * 2f) / 3f);
+        var tallestH   = 112f * scale;
+        var totalW     = blockW * 3f + gap * 2f;
+        var origin     = ImGui.GetCursorScreenPos();
+        var left       = origin.X + MathF.Max(0f, (available - totalW) * 0.5f);
+        var baseline   = origin.Y + tallestH;
+
+        int[] displayOrder = [2, 1, 3];
+        for (var column = 0; column < displayOrder.Length; column++)
+        {
+            var place = podium.FirstOrDefault(p => p.Place == displayOrder[column]);
+            if (place == null) continue;
+            var blockH = PodiumBlockHeight(place.Place) * scale;
+            var min    = new Vector2(left + column * (blockW + gap), baseline - blockH);
+            var max    = new Vector2(min.X + blockW, baseline);
+            DrawPodiumBlock(place, min, max);
+        }
+        ImGui.Dummy(new Vector2(available, tallestH));
+    }
+
+    private static float PodiumBlockHeight(int place)
+    {
+        if (place == 1) return 112f;
+        if (place == 2) return 92f;
+        return 76f;
+    }
+
+    private static Vector4 PlaceColour(int place)
+    {
+        if (place == 1) return GoldColour;
+        if (place == 2) return SilverColour;
+        return BronzeColour;
+    }
+
+    private static void DrawPodiumBlock(DeathrollPodiumPlace place, Vector2 min, Vector2 max)
+    {
+        var drawList = ImGui.GetWindowDrawList();
+        var rounding = 8f * ImGuiHelpers.GlobalScale;
+        drawList.AddRectFilled(min, max, ImGui.GetColorU32(PlaceColour(place.Place)), rounding, ImDrawFlags.RoundCornersTop);
+
+        var lineH    = ImGui.GetTextLineHeightWithSpacing();
+        var textTop  = min.Y + 8f * ImGuiHelpers.GlobalScale;
+        var maxTextW = max.X - min.X - 12f * ImGuiHelpers.GlobalScale;
+        var name     = PlayerInfoService.StripWorld(place.PlayerName);
+        DrawBlockText(place.Ordinal(), min.X, max.X, textTop, maxTextW);
+        DrawBlockText(name, min.X, max.X, textTop + lineH, maxTextW);
+        if (place.PrizeLabel.Length == 0) return;
+
+        DrawBlockText(place.PrizeLabel, min.X, max.X, textTop + lineH * 2f, maxTextW);
+        var isShortened = ImGui.CalcTextSize(place.PrizeLabel).X > maxTextW;
+        if (isShortened && ImGui.IsMouseHoveringRect(min, max))
+            ImGui.SetTooltip(place.PrizeLabel);
+    }
+
+    private static void DrawBlockText(string text, float left, float right, float top, float maxWidth)
+    {
+        var fitted = UIHelper.FitText(text, maxWidth);
+        var textW  = ImGui.CalcTextSize(fitted).X;
+        var textX  = left + (right - left - textW) * 0.5f;
+        ImGui.GetWindowDrawList().AddText(new Vector2(textX, top), ImGui.GetColorU32(PodiumTextColour), fitted);
+    }
+
+    private void DrawPlacePayouts(List<DeathrollPodiumPlace> podium)
+    {
+        var placesWithPrize = podium.Where(place => place.PrizeLabel.Length > 0).ToList();
+        if (placesWithPrize.Count == 0) return;
+        using var table = ImRaii.Table("##DRPlacePayouts", placesWithPrize.Count, ImGuiTableFlags.SizingStretchSame);
+        if (!table.Success) return;
+        ImGui.TableNextRow();
+        foreach (var place in placesWithPrize)
+        {
+            ImGui.TableNextColumn();
+            var name = PlayerInfoService.StripWorld(place.PlayerName);
+            this.card.Draw($"##DRPlaceCard{place.Place}_{name}", $"{place.Ordinal()} - {name}", CardAccent, PlaceColour(place.Place),
+                () => DrawPlacePayoutBody(place, name));
+        }
+    }
+
+    private void DrawPlacePayoutBody(DeathrollPodiumPlace place, string name)
+    {
+        if (place.PrizeType != DeathrollPrizeType.Gil)
+        {
+            DrawItemOrCustomPayoutBody(place, name);
+            return;
+        }
+
+        var remaining = Math.Max(0L, place.PrizeGil - place.PaidGil);
+        DrawPayoutFigures("Prize:", place.PrizeGil, place.PaidGil, remaining);
+        ImGui.Spacing();
+        DrawPlaceTradeButton(place.Place, name);
+        DrawPlaceAutoPayoutButton(place.Place, name, remaining);
+        ImGui.Spacing();
+        DrawPayoutProgressBar(place.PrizeGil, place.PaidGil);
+    }
+
+    private void DrawPlaceTradeButton(int place, string name)
+    {
+        using var amber = UIHelper.PushAmberButtonColours();
+        if (UIHelper.CentredIconTextButton(FontAwesomeIcon.Coins, "Trade", $"##DRPlaceTrade{place}"))
+            SendTradeRequest.Execute(name, this.chatQueue);
+    }
+
+    private void DrawItemOrCustomPayoutBody(DeathrollPodiumPlace place, string name)
+    {
+        DrawPrizeText(place.PrizeLabel);
+        ImGui.Spacing();
+        DrawPlaceTradeButton(place.Place, name);
+        DrawPrizeGivenButton(place);
+    }
+
+    private static void DrawPrizeText(string prizeLabel)
+    {
+        var fitsOnOneLine = ImGui.CalcTextSize(prizeLabel).X <= ImGui.GetContentRegionAvail().X;
+        if (fitsOnOneLine)
+        {
+            UIHelper.CentreText(prizeLabel, GoldColour);
+            return;
+        }
+        ImGui.PushTextWrapPos(ImGui.GetCursorPosX() + ImGui.GetContentRegionAvail().X);
+        ImGui.TextColored(GoldColour, prizeLabel);
+        ImGui.PopTextWrapPos();
+    }
+
+    private void DrawPrizeGivenButton(DeathrollPodiumPlace place)
+    {
+        if (!place.IsPrizeGiven)
+        {
+            using var green = UIHelper.PushGreenButtonColours();
+            if (UIHelper.CentredIconTextButton(FontAwesomeIcon.Check, "Mark as Given", $"##DRPrizeGiven{place.Place}"))
+                this.deathrollService.SetPrizeGiven(place.Place, true);
+            return;
+        }
+
+        if (UIHelper.CentredIconTextButton(FontAwesomeIcon.Undo, "Undo", $"##DRPrizeNotGiven{place.Place}"))
+            this.deathrollService.SetPrizeGiven(place.Place, false);
+        ImGui.Spacing();
+        UIHelper.CentreText("Prize given", EmporiumNeonTheme.SuccessMint);
+    }
+
+    private void DrawPlaceAutoPayoutButton(int place, string name, long remaining)
+    {
+        if (this.autoPayoutService.IsRunningFor(name))
+        {
+            using var red = UIHelper.PushRedButtonColours();
+            if (UIHelper.CentredIconTextButton(FontAwesomeIcon.Stop, "Stop Payout", $"##DRPlaceStop{place}"))
+                this.autoPayoutService.Stop();
+            return;
+        }
+
+        using var disabled = ImRaii.Disabled(remaining <= 0 || this.autoPayoutService.IsRunning);
+        using var green    = UIHelper.PushGreenButtonColours();
+        if (!UIHelper.CentredIconTextButton(FontAwesomeIcon.MoneyBillWave, "Auto Payout", $"##DRPlaceAuto{place}")) return;
+        this.autoPayoutService.Start(
+            name,
+            () => this.deathrollService.GetRemainingPrize(place),
+            () => this.deathrollService.IsSessionActive());
     }
 
     private void DrawTrophy()
@@ -1299,7 +1572,7 @@ public sealed class DeathrollBracketTab
         ImGui.Image(tex.Handle, new Vector2(side, side));
     }
 
-    private void DrawWinnerPayoutBody(DeathrollTournamentState state, string winnerName, bool isGilPrize, long pot)
+    private void DrawWinnerPayoutBody(DeathrollTournamentState state, DeathrollPodiumPlace winnerPlace, string winnerName, bool isGilPrize, long pot)
     {
         var paid      = state.WinnerPayoutGil;
         var remaining = Math.Max(0L, pot - paid);
@@ -1309,16 +1582,16 @@ public sealed class DeathrollBracketTab
 
         if (isGilPrize)
         {
-            DrawPayoutFigures(pot, paid, remaining);
+            DrawPayoutFigures("Pot:", pot, paid, remaining);
             ImGui.Spacing();
         }
 
-        if (!this.config.DeathrollTournament.Chat.AutoAnnounceWinner)
+        if (!this.config.DeathrollTournament.Chat.AutoAnnounceWinner && !state.ThirdPlaceEnabledAtStart)
         {
             using (UIHelper.PushButtonColours(YellowButton, YellowButtonHovered, YellowButtonActive))
             {
                 if (UIHelper.CentredIconTextButton(FontAwesomeIcon.Bullhorn, "Announce Winner", "##DRAnnWinner"))
-                    AnnounceTournamentWinner.Execute(state.TournamentWinner ?? string.Empty, pot, this.config, this.chatQueue);
+                    AnnounceTournamentWinner.Execute(state.TournamentWinner ?? string.Empty, this.config, this.chatQueue);
             }
             ImGui.Spacing();
         }
@@ -1327,6 +1600,7 @@ public sealed class DeathrollBracketTab
         {
             UIHelper.CentreNextButtonRow((FontAwesomeIcon.Coins, "Trade Winner"));
             DrawTradeWinnerButton(winnerName);
+            DrawPrizeGivenButton(winnerPlace);
             return;
         }
 
@@ -1350,16 +1624,16 @@ public sealed class DeathrollBracketTab
             SendTradeRequest.Execute(winnerName, this.chatQueue);
     }
 
-    private static void DrawPayoutFigures(long pot, long paid, long remaining)
+    private static void DrawPayoutFigures(string totalLabel, long pot, long paid, long remaining)
     {
-        var labelColW = MathF.Max(ImGui.CalcTextSize("Pot:").X, MathF.Max(ImGui.CalcTextSize("Traded:").X, ImGui.CalcTextSize("Remaining:").X));
+        var labelColW = MathF.Max(ImGui.CalcTextSize(totalLabel).X, MathF.Max(ImGui.CalcTextSize("Traded:").X, ImGui.CalcTextSize("Remaining:").X));
         var valueColW = MathF.Max(ImGui.CalcTextSize($"{pot:N0} Gil").X, MathF.Max(ImGui.CalcTextSize($"{paid:N0} Gil").X, ImGui.CalcTextSize($"{remaining:N0} Gil").X));
         var spacing   = ImGui.GetStyle().ItemSpacing.X;
         var blockW    = labelColW + spacing + valueColW;
         var rowX      = ImGui.GetCursorPosX() + MathF.Max(0f, (ImGui.GetContentRegionAvail().X - blockW) * 0.5f);
         var valueX    = rowX + labelColW + spacing;
 
-        DrawFigureRow(rowX, valueX, "Pot:",       $"{pot:N0} Gil",       GoldColour);
+        DrawFigureRow(rowX, valueX, totalLabel,   $"{pot:N0} Gil",       GoldColour);
         DrawFigureRow(rowX, valueX, "Traded:",    $"{paid:N0} Gil",      EmporiumNeonTheme.SuccessMint);
         DrawFigureRow(rowX, valueX, "Remaining:", $"{remaining:N0} Gil", EmporiumNeonTheme.WarnAmber);
     }
@@ -1411,18 +1685,6 @@ public sealed class DeathrollBracketTab
         var count = 0;
         while (size > 1) { size >>= 1; count++; }
         return count;
-    }
-
-    private static string TruncateName(string text, float maxW)
-    {
-        if (ImGui.CalcTextSize(text).X <= maxW) return text;
-        const string ellipsis = "...";
-        var budget = maxW - ImGui.CalcTextSize(ellipsis).X;
-        if (budget <= 0f) return ellipsis;
-        var trimmed = text;
-        while (trimmed.Length > 0 && ImGui.CalcTextSize(trimmed).X > budget)
-            trimmed = trimmed[..^1];
-        return trimmed + ellipsis;
     }
 
     private static string FitIconButtonLabel(FontAwesomeIcon icon, string label)

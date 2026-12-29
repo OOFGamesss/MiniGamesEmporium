@@ -30,6 +30,7 @@ public sealed class DeathrollKeywordHandler : IChatKeywordHandler
         if (!cfg.AutoJoinKeyword) return;
         if (!this.deathrollService.IsSessionActive()) return;
         if (this.deathrollService.HasActiveTournament()) return;
+        if (this.deathrollService.AreJoinRequestsPaused()) return;
 
         var queueName = KeywordMatcher.TryResolveJoiner(
             cfg.JoinChannels, cfg.JoinKeyword, kind, sender, message, this.playerInfo);

@@ -2,6 +2,7 @@ using MiniGamesEmporium.Config;
 using MiniGamesEmporium.Games.Bar777.Config;
 using MiniGamesEmporium.Games.CoinCollector.Config;
 using MiniGamesEmporium.Games.DeathrollTournament.Config;
+using MiniGamesEmporium.Games.DeathrollTournament.Models;
 using MiniGamesEmporium.Games.HigherLower.Config;
 using MiniGamesEmporium.Games.Raffle.Config;
 using MiniGamesEmporium.Games.VotingMadness.Config;
@@ -142,8 +143,15 @@ public sealed class PresetService
             PrizeType                 = s.PrizeType,
             PrizeItemId               = s.PrizeItemId,
             PrizeItemName             = s.PrizeItemName,
+            PrizeItemQuantity         = s.PrizeItemQuantity,
             PrizeCustomText           = s.PrizeCustomText,
             BestOfPerRound            = new List<int>(s.BestOfPerRound),
+            ThirdPlaceMatchEnabled    = s.ThirdPlaceMatchEnabled,
+            ThirdPlaceBestOf          = s.ThirdPlaceBestOf,
+            PrizeSplitEnabled         = s.PrizeSplitEnabled,
+            FirstPlacePercent         = s.FirstPlacePercent,
+            SecondPlacePrize          = s.SecondPlacePrize,
+            ThirdPlacePrize           = s.ThirdPlacePrize,
             AutoNextMatch             = s.AutoNextMatch,
             AutoNextMatchDelaySeconds = s.AutoNextMatchDelaySeconds,
             AutoCatchNextRound        = s.AutoCatchNextRound,
@@ -260,8 +268,15 @@ public sealed class PresetService
         this.config.DeathrollTournament.PrizeType                 = d.PrizeType;
         this.config.DeathrollTournament.PrizeItemId               = d.PrizeItemId;
         this.config.DeathrollTournament.PrizeItemName             = d.PrizeItemName;
+        this.config.DeathrollTournament.PrizeItemQuantity         = d.PrizeItemQuantity;
         this.config.DeathrollTournament.PrizeCustomText           = d.PrizeCustomText;
         this.config.DeathrollTournament.BestOfPerRound            = new List<int>(d.BestOfPerRound);
+        this.config.DeathrollTournament.ThirdPlaceMatchEnabled    = d.ThirdPlaceMatchEnabled;
+        this.config.DeathrollTournament.ThirdPlaceBestOf          = d.ThirdPlaceBestOf;
+        this.config.DeathrollTournament.PrizeSplitEnabled         = d.PrizeSplitEnabled;
+        this.config.DeathrollTournament.FirstPlacePercent         = d.FirstPlacePercent;
+        this.config.DeathrollTournament.SecondPlacePrize          = d.SecondPlacePrize;
+        this.config.DeathrollTournament.ThirdPlacePrize           = d.ThirdPlacePrize;
         this.config.DeathrollTournament.AutoNextMatch             = d.AutoNextMatch;
         this.config.DeathrollTournament.AutoNextMatchDelaySeconds = d.AutoNextMatchDelaySeconds;
         this.config.DeathrollTournament.AutoCatchNextRound        = d.AutoCatchNextRound;
@@ -453,8 +468,15 @@ public sealed class PresetService
             PrizeType                 = entry.PrizeType,
             PrizeItemId               = entry.PrizeItemId,
             PrizeItemName             = entry.PrizeItemName,
+            PrizeItemQuantity         = Math.Clamp(entry.PrizeItemQuantity, 1, DeathrollPlacePrize.MaxItemQuantity),
             PrizeCustomText           = entry.PrizeCustomText,
             BestOfPerRound            = new List<int>(entry.BestOfPerRound),
+            ThirdPlaceMatchEnabled    = entry.ThirdPlaceMatchEnabled,
+            ThirdPlaceBestOf          = entry.ThirdPlaceBestOf,
+            PrizeSplitEnabled         = entry.PrizeSplitEnabled,
+            FirstPlacePercent         = Math.Clamp(entry.FirstPlacePercent, 0, 100),
+            SecondPlacePrize          = DeathrollPlacePrize.CleanImported(entry.SecondPlacePrize),
+            ThirdPlacePrize           = DeathrollPlacePrize.CleanImported(entry.ThirdPlacePrize),
             AutoNextMatch             = entry.AutoNextMatch,
             AutoNextMatchDelaySeconds = entry.AutoNextMatchDelaySeconds,
             AutoCatchNextRound        = entry.AutoCatchNextRound,
@@ -606,8 +628,15 @@ public sealed class PresetService
             PrizeType                 = s.PrizeType,
             PrizeItemId               = s.PrizeItemId,
             PrizeItemName             = s.PrizeItemName,
+            PrizeItemQuantity         = s.PrizeItemQuantity,
             PrizeCustomText           = s.PrizeCustomText,
             BestOfPerRound            = new List<int>(s.BestOfPerRound),
+            ThirdPlaceMatchEnabled    = s.ThirdPlaceMatchEnabled,
+            ThirdPlaceBestOf          = s.ThirdPlaceBestOf,
+            PrizeSplitEnabled         = s.PrizeSplitEnabled,
+            FirstPlacePercent         = s.FirstPlacePercent,
+            SecondPlacePrize          = s.SecondPlacePrize,
+            ThirdPlacePrize           = s.ThirdPlacePrize,
             AutoNextMatch             = s.AutoNextMatch,
             AutoNextMatchDelaySeconds = s.AutoNextMatchDelaySeconds,
             AutoCatchNextRound        = s.AutoCatchNextRound,

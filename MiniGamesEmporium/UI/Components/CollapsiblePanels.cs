@@ -22,17 +22,16 @@ public static class CollapsiblePanels
 
     public static bool DrawSideTag(string panelKey, string id, Vector4 accent, string panelName)
     {
-        var height    = ImGui.GetContentRegionAvail().Y;
-        var collapsed = IsCollapsed(panelKey);
+        var height          = ImGui.GetContentRegionAvail().Y;
+        var isOpenThisFrame = !IsCollapsed(panelKey);
 
         ImGui.SetCursorPosX(ImGui.GetCursorPosX() - ImGui.GetStyle().CellPadding.X);
 
-        if (PanelEdgeTag.DrawVertical(id, height, collapsed, accent, panelName))
-        {
+        var isClicked = PanelEdgeTag.DrawVertical(id, height, !isOpenThisFrame, accent, panelName);
+        if (isClicked)
             UiLayoutState.Toggle(panelKey);
-            collapsed = !collapsed;
-        }
-        return !collapsed;
+
+        return isOpenThisFrame;
     }
 
     public static float StatsReserveHeight(string panelKey, float panelHeight) =>

@@ -7,6 +7,7 @@ using MiniGamesEmporium.Games.DeathrollTournament.Models;
 using MiniGamesEmporium.Games.DeathrollTournament.State;
 using SixLabors.Fonts;
 using SixLabors.ImageSharp;
+using SixLabors.ImageSharp.Drawing;
 using SixLabors.ImageSharp.Drawing.Processing;
 using SixLabors.ImageSharp.PixelFormats;
 using SixLabors.ImageSharp.Processing;
@@ -17,22 +18,22 @@ using MiniGamesEmporium.Utility;
 namespace MiniGamesEmporium.Games.DeathrollTournament.Utility;
 public static class DeathrollDiscordImageRenderer
 {
-    private static readonly Color BgColor        = Color.FromRgb(13,  10,  20);
-    private static readonly Color HeaderBgColor  = Color.FromRgb(24,   8,  44);
-    private static readonly Color SeparatorColor = Color.FromRgb(184, 15,  92);
-    private static readonly Color AccentPink     = Color.FromRgb(184, 15,  92);
-    private static readonly Color AccentCyan     = Color.FromRgb(34, 211, 238);
-    private static readonly Color AccentGold     = Color.FromRgb(240, 192,  48);
-    private static readonly Color TextPrimary    = Color.FromRgb(240, 235, 250);
-    private static readonly Color TextGreen      = Color.FromRgb(31,  204,  51);
-    private static readonly Color TextMuted      = Color.FromRgb(102,  96, 119);
-    private static readonly Color TextGray       = Color.FromRgb(150, 140, 170);
-    private static readonly Color CardDefault    = Color.FromRgb(20,  12,  36);
-    private static readonly Color CardCurrent    = Color.FromRgb(40,  30,   5);
-    private static readonly Color CardResolved   = Color.FromRgb( 8,  18,   8);
-    private static readonly Color ConnectorColor = Color.FromRgb(60,  30,  80);
-    private static readonly Color BorderCurrent  = Color.FromRgb(220, 180,  20);
-    private static readonly Color BorderResolved = Color.FromRgb(31,  204,  51);
+    private static readonly Color BgColor        = Rgb(13,  10,  20);
+    private static readonly Color HeaderBgColor  = Rgb(24,   8,  44);
+    private static readonly Color SeparatorColor = Rgb(184, 15,  92);
+    private static readonly Color AccentPink     = Rgb(184, 15,  92);
+    private static readonly Color AccentCyan     = Rgb(34, 211, 238);
+    private static readonly Color AccentGold     = Rgb(240, 192,  48);
+    private static readonly Color TextPrimary    = Rgb(240, 235, 250);
+    private static readonly Color TextGreen      = Rgb(31,  204,  51);
+    private static readonly Color TextMuted      = Rgb(102,  96, 119);
+    private static readonly Color TextGray       = Rgb(150, 140, 170);
+    private static readonly Color CardDefault    = Rgb(20,  12,  36);
+    private static readonly Color CardCurrent    = Rgb(40,  30,   5);
+    private static readonly Color CardResolved   = Rgb( 8,  18,   8);
+    private static readonly Color ConnectorColor = Rgb(60,  30,  80);
+    private static readonly Color BorderCurrent  = Rgb(220, 180,  20);
+    private static readonly Color BorderResolved = Rgb(31,  204,  51);
 
     private const int CanvasWidth   = 900;
     private const int HeaderHeight  = 90;
@@ -47,14 +48,24 @@ public static class DeathrollDiscordImageRenderer
     private const int MatchBoxW     = 196;
     private const int MatchBoxH     = 60;
     private const int MatchSlotH    = 70;
+    private const int ThirdPlaceGap = 46;
+    private const int BracketFootH  = 30;
+    private const int PodiumAreaH   = 160;
+    private const int PodiumTallest = 112;
+    private const int PodiumMinW    = 500;
+    private const int TitleFontSize = 20;
+    private const int TitleFontMin  = 9;
+
+    private static readonly Color PodiumSilver = Rgb(204, 214, 230);
+    private static readonly Color PodiumBronze = Rgb(219, 140,  71);
+    private static readonly Color PodiumText   = Rgb( 10,  10,  13);
 
     public static byte[] RenderPlayerList(
         IReadOnlyList<string> paidPlayers,
         long entryCost,
         int registeredCount,
-        bool isGilPrize,
-        long totalPot,
-        string prizeLabel)
+        string prizeHeading,
+        string prizeText)
     {
         var twoCol     = paidPlayers.Count > 10;
         var rowsDrawn  = twoCol ? (int)Math.Ceiling(paidPlayers.Count / 2.0) : paidPlayers.Count;
@@ -62,42 +73,123 @@ public static class DeathrollDiscordImageRenderer
         var height     = HeaderHeight + StatsHeight + 2 + playerArea + FooterHeight;
 
         using var img = new Image<Rgba32>(CanvasWidth, height);
-        img.Mutate(ctx =>
+        img.Mutate(context => context.Paint(ctx =>
         {
-            ctx.Fill(BgColor);
+            ctx.Fill(Brushes.Solid(BgColor));
             DrawPlayerListHeader(ctx);
-            DrawStatsBar(ctx, entryCost, paidPlayers.Count, registeredCount, isGilPrize, totalPot, prizeLabel);
-            ctx.Fill(SeparatorColor, new RectangleF(0, HeaderHeight + StatsHeight, CanvasWidth, 2));
+            DrawStatsBar(ctx, entryCost, paidPlayers.Count, registeredCount, prizeHeading, prizeText);
+            FillRect(ctx, SeparatorColor, new RectangleF(0, HeaderHeight + StatsHeight, CanvasWidth, 2));
             DrawPlayerRows(ctx, paidPlayers, HeaderHeight + StatsHeight + 2);
             DrawFooter(ctx, height);
-        });
+        }));
 
         return EncodePng(img);
     }
 
-    public static byte[] RenderBracket(DeathrollTournamentState state)
+    public static byte[] RenderBracket(DeathrollTournamentState state, IReadOnlyList<DeathrollPodiumPlace> podium)
     {
         var roundCount       = state.Rounds.Count;
         var firstRoundCount  = roundCount > 0 ? state.Rounds[0].Count : 1;
 
-        var canvasW = BracketLPad + roundCount * BracketColW + BracketLPad;
-        var canvasH = BracketHdrH + firstRoundCount * MatchSlotH + 30;
+        var bracketW   = BracketLPad + roundCount * BracketColW + BracketLPad;
+        var bracketH   = BracketHdrH + ComputeBracketBodyHeight(state, firstRoundCount) + BracketFootH;
+        var showPodium = state.ThirdPlaceEnabledAtStart && podium.Count > 0;
+        var canvasW    = showPodium ? Math.Max(PodiumMinW, bracketW) : bracketW;
+        var canvasH    = showPodium ? bracketH + PodiumAreaH : bracketH;
 
         using var img = new Image<Rgba32>(canvasW, canvasH);
-        img.Mutate(ctx =>
+        img.Mutate(context => context.Paint(ctx =>
         {
-            ctx.Fill(BgColor);
+            ctx.Fill(Brushes.Solid(BgColor));
             DrawBracketTitle(ctx, state, canvasW);
             DrawBracketConnectors(ctx, state, firstRoundCount);
             DrawBracketMatches(ctx, state, firstRoundCount);
-        });
+            DrawThirdPlaceMatch(ctx, state, firstRoundCount);
+            if (showPodium) DrawPodium(ctx, podium, canvasW, bracketH);
+        }));
 
         return EncodePng(img);
     }
 
-    private static void DrawPlayerListHeader(IImageProcessingContext ctx)
+    private static int ComputeBracketBodyHeight(DeathrollTournamentState state, int firstRoundCount)
     {
-        ctx.Fill(HeaderBgColor, new RectangleF(0, 0, CanvasWidth, HeaderHeight));
+        var bracketHeight = firstRoundCount * MatchSlotH;
+        if (state.ThirdPlaceMatch == null) return bracketHeight;
+        var thirdPlaceBottom = ThirdPlaceTop(firstRoundCount) + MatchBoxH - BracketHdrH;
+        return Math.Max(bracketHeight, (int)Math.Ceiling(thirdPlaceBottom));
+    }
+
+    private static float ThirdPlaceTop(int firstRoundCount)
+    {
+        var finalCentreY = BracketHdrH + firstRoundCount * MatchSlotH / 2f;
+        return finalCentreY + MatchBoxH / 2f + ThirdPlaceGap;
+    }
+
+    private static void DrawThirdPlaceMatch(DrawingCanvas ctx, DeathrollTournamentState state, int firstRoundCount)
+    {
+        var match = state.ThirdPlaceMatch;
+        if (match == null) return;
+        var boxX  = BracketLPad + (state.Rounds.Count - 1) * BracketColW;
+        var boxY  = ThirdPlaceTop(firstRoundCount);
+        var label = $"3RD PLACE  -  BO{state.ThirdPlaceBestOfAtStart}";
+        DrawCentred(ctx, label, GetFont(12, FontStyle.Bold), PodiumBronze, boxX + MatchBoxW / 2f, boxY - 20f);
+        DrawMatchBox(ctx, state, match, state.IsThirdPlaceMatchActive, boxX, boxY);
+    }
+
+    private static void DrawPodium(DrawingCanvas ctx, IReadOnlyList<DeathrollPodiumPlace> podium, int canvasW, int areaTop)
+    {
+        FillRect(ctx, AccentPink, new RectangleF(0, areaTop, canvasW, 1));
+        const float gap  = 10f;
+        var availableW   = canvasW - BracketLPad * 2f - gap * (podium.Count - 1);
+        var blockW       = Math.Min(180f, availableW / podium.Count);
+        var totalW       = blockW * podium.Count + gap * (podium.Count - 1);
+        var blockX       = (canvasW - totalW) / 2f;
+        var baseline     = areaTop + (PodiumAreaH + PodiumTallest) / 2f;
+        foreach (var placeNumber in new[] { 2, 1, 3 })
+        {
+            var place = podium.FirstOrDefault(p => p.Place == placeNumber);
+            if (place == null) continue;
+            DrawPodiumBlock(ctx, place, blockX, baseline, blockW);
+            blockX += blockW + gap;
+        }
+    }
+
+    private static void DrawPodiumBlock(DrawingCanvas ctx, DeathrollPodiumPlace place, float x, float baseline, float width)
+    {
+        var height = PodiumBlockHeight(place.Place);
+        var top    = baseline - height;
+        FillRect(ctx, PodiumColour(place.Place), new RectangleF(x, top, width, height));
+
+        var rankFont  = GetFont(18, FontStyle.Bold);
+        var nameFont  = GetFont(13, FontStyle.Bold);
+        var prizeFont = GetFont(12, FontStyle.Regular);
+        var centreX   = x + width / 2f;
+        var name      = TruncateName(PlayerInfoService.StripWorld(place.PlayerName), nameFont, width - 12f);
+        DrawCentred(ctx, place.Ordinal(), rankFont, PodiumText, centreX, top + 6f);
+        DrawCentred(ctx, name, nameFont, PodiumText, centreX, top + 32f);
+        if (place.PrizeLabel.Length == 0) return;
+
+        var prize = TruncateName(place.PrizeLabel, prizeFont, width - 12f);
+        DrawCentred(ctx, prize, prizeFont, PodiumText, centreX, top + 51f);
+    }
+
+    private static float PodiumBlockHeight(int place)
+    {
+        if (place == 1) return PodiumTallest;
+        if (place == 2) return 92f;
+        return 76f;
+    }
+
+    private static Color PodiumColour(int place)
+    {
+        if (place == 1) return AccentGold;
+        if (place == 2) return PodiumSilver;
+        return PodiumBronze;
+    }
+
+    private static void DrawPlayerListHeader(DrawingCanvas ctx)
+    {
+        FillRect(ctx, HeaderBgColor, new RectangleF(0, 0, CanvasWidth, HeaderHeight));
 
         var titleFont    = GetFont(22, FontStyle.Bold);
         var subtitleFont = GetFont(13, FontStyle.Regular);
@@ -107,29 +199,26 @@ public static class DeathrollDiscordImageRenderer
         DrawCentred(ctx, "Player Registration", subtitleFont, TextGray,
             CanvasWidth / 2f, 52f);
 
-        ctx.Fill(AccentPink, new RectangleF(PadX, HeaderHeight - 3, CanvasWidth - PadX * 2, 2));
+        FillRect(ctx, AccentPink, new RectangleF(PadX, HeaderHeight - 3, CanvasWidth - PadX * 2, 2));
     }
 
     private static void DrawStatsBar(
-        IImageProcessingContext ctx,
+        DrawingCanvas ctx,
         long entryCost,
         int paidCount, int registeredCount,
-        bool isGilPrize, long totalPot, string prizeLabel)
+        string prizeHeading, string prizeText)
     {
         var y         = HeaderHeight + 2f;
         var statFont  = GetFont(13, FontStyle.Regular);
         var boldFont  = GetFont(13, FontStyle.Bold);
 
         float[] xs  = { CanvasWidth * 0.17f, CanvasWidth * 0.50f, CanvasWidth * 0.83f };
-        string[] labels = { "Entry Cost", "Players", isGilPrize ? "Current Pot" : "Prize" };
-        var thirdValue = isGilPrize
-            ? $"{totalPot:N0} Gil"
-            : TruncateName(string.IsNullOrWhiteSpace(prizeLabel) ? "(not set)" : prizeLabel, boldFont, 240f);
+        string[] labels = { "Entry Cost", "Players", prizeHeading };
         string[] values =
         {
             entryCost == 0 ? "Free" : $"{entryCost:N0} Gil",
             $"{paidCount}",
-            thirdValue,
+            TruncateName(prizeText, boldFont, 240f),
         };
         Color[] valueColors = { AccentCyan, AccentPink, AccentGold };
 
@@ -140,7 +229,7 @@ public static class DeathrollDiscordImageRenderer
         }
     }
 
-    private static void DrawPlayerRows(IImageProcessingContext ctx, IReadOnlyList<string> players, int startY)
+    private static void DrawPlayerRows(DrawingCanvas ctx, IReadOnlyList<string> players, int startY)
     {
         if (players.Count == 0)
         {
@@ -164,11 +253,11 @@ public static class DeathrollDiscordImageRenderer
             var x     = PadX + col * colWidth;
             var y     = startY + row * RowHeight;
             var rowBg = i % 2 == 0
-                ? Color.FromRgba(255, 255, 255, 6)
-                : Color.FromRgba(0, 0, 0, 0);
+                ? Rgba(255, 255, 255, 6)
+                : Rgba(0, 0, 0, 0);
 
             if (i % 2 == 0)
-                ctx.Fill(rowBg, new RectangleF(x, y, colWidth, RowHeight));
+                FillRect(ctx, rowBg, new RectangleF(x, y, colWidth, RowHeight));
 
             DrawLeft(ctx, $"#{i + 1}", numFont, TextMuted, x + 8f, y + (RowHeight - 14f) / 2f);
 
@@ -177,20 +266,19 @@ public static class DeathrollDiscordImageRenderer
         }
     }
 
-    private static void DrawFooter(IImageProcessingContext ctx, int canvasH)
+    private static void DrawFooter(DrawingCanvas ctx, int canvasH)
     {
         var y        = canvasH - FooterHeight;
         var footFont = GetFont(11, FontStyle.Regular);
-        ctx.Fill(HeaderBgColor, new RectangleF(0, y, CanvasWidth, FooterHeight));
-        ctx.Fill(AccentPink, new RectangleF(0, y, CanvasWidth, 1));
+        FillRect(ctx, HeaderBgColor, new RectangleF(0, y, CanvasWidth, FooterHeight));
+        FillRect(ctx, AccentPink, new RectangleF(0, y, CanvasWidth, 1));
         DrawCentred(ctx, "Mini Games Emporium Plogon", footFont, TextMuted,
             CanvasWidth / 2f, y + 14f);
     }
 
-    private static void DrawBracketTitle(IImageProcessingContext ctx, DeathrollTournamentState state, int canvasW)
+    private static void DrawBracketTitle(DrawingCanvas ctx, DeathrollTournamentState state, int canvasW)
     {
-        ctx.Fill(HeaderBgColor, new RectangleF(0, 0, canvasW, BracketHdrH));
-        var titleFont = GetFont(20, FontStyle.Bold);
+        FillRect(ctx, HeaderBgColor, new RectangleF(0, 0, canvasW, BracketHdrH));
         var subFont   = GetFont(12, FontStyle.Regular);
 
         var title = state.TournamentWinner != null
@@ -198,6 +286,7 @@ public static class DeathrollDiscordImageRenderer
             : "DEATHROLL TOURNAMENT  -  LIVE BRACKET";
         var titleColor = state.TournamentWinner != null ? AccentGold : AccentPink;
 
+        var titleFont = GetTitleFont(title, canvasW - BracketLPad);
         DrawCentred(ctx, title, titleFont, titleColor, canvasW / 2f, 10f);
 
         var roundFont = GetFont(12, FontStyle.Bold);
@@ -210,11 +299,22 @@ public static class DeathrollDiscordImageRenderer
             DrawCentred(ctx, $"BO{bestOf}", GetFont(10, FontStyle.Regular), TextMuted, colCX, 54f);
         }
 
-        ctx.Fill(AccentPink, new RectangleF(0, BracketHdrH - 1, canvasW, 1));
+        FillRect(ctx, AccentPink, new RectangleF(0, BracketHdrH - 1, canvasW, 1));
+    }
+
+    private static Font GetTitleFont(string title, float maxWidth)
+    {
+        for (var size = TitleFontSize; size > TitleFontMin; size--)
+        {
+            var font  = GetFont(size, FontStyle.Bold);
+            var width = TextMeasurer.MeasureBounds(title, new TextOptions(font)).Width;
+            if (width <= maxWidth) return font;
+        }
+        return GetFont(TitleFontMin, FontStyle.Bold);
     }
 
     private static void DrawBracketConnectors(
-        IImageProcessingContext ctx,
+        DrawingCanvas ctx,
         DeathrollTournamentState state,
         int firstRoundCount)
     {
@@ -248,7 +348,7 @@ public static class DeathrollDiscordImageRenderer
     }
 
     private static void DrawBracketMatches(
-        IImageProcessingContext ctx,
+        DrawingCanvas ctx,
         DeathrollTournamentState state,
         int firstRoundCount)
     {
@@ -260,7 +360,7 @@ public static class DeathrollDiscordImageRenderer
             for (var m = 0; m < matches.Count; m++)
             {
                 var match     = matches[m];
-                var isCurrent = r == state.CurrentRoundIndex && m == state.CurrentMatchIndex;
+                var isCurrent = state.IsCurrentMatch(r, m);
                 var boxX      = BracketLPad + r * BracketColW;
                 var boxY      = BracketHdrH + m * span * MatchSlotH + (span * MatchSlotH - MatchBoxH) / 2f;
 
@@ -270,18 +370,18 @@ public static class DeathrollDiscordImageRenderer
     }
 
     private static void DrawMatchBox(
-        IImageProcessingContext ctx,
+        DrawingCanvas ctx,
         DeathrollTournamentState state,
         BracketMatch match,
         bool isCurrent,
         float x, float y)
     {
         var bg = match.IsResolved ? CardResolved : isCurrent ? CardCurrent : CardDefault;
-        ctx.Fill(bg, new RectangleF(x, y, MatchBoxW, MatchBoxH));
+        FillRect(ctx, bg, new RectangleF(x, y, MatchBoxW, MatchBoxH));
 
         var borderColor = match.IsResolved ? BorderResolved : isCurrent ? BorderCurrent : ConnectorColor;
         var borderW     = match.IsResolved || isCurrent ? 1.5f : 1f;
-        ctx.Draw(new SolidPen(borderColor, borderW), new RectangleF(x, y, MatchBoxW, MatchBoxH));
+        ctx.Draw(new SolidPen(borderColor, borderW), new RectanglePolygon(x, y, MatchBoxW, MatchBoxH));
 
         var p1Display = FormatSlot(match.Player1);
         var p2Display = FormatSlot(match.Player2);
@@ -331,22 +431,39 @@ public static class DeathrollDiscordImageRenderer
         return TextPrimary;
     }
 
-    private static void DrawCentred(IImageProcessingContext ctx, string text, Font font, Color color, float cx, float y)
+    private static void DrawCentred(DrawingCanvas ctx, string text, Font font, Color color, float cx, float y)
     {
         ctx.DrawText(new RichTextOptions(font)
         {
             Origin = new System.Numerics.Vector2(cx, y),
             HorizontalAlignment = HorizontalAlignment.Center,
-        }, text, color);
+        }, text, Brushes.Solid(color), null);
     }
 
-    private static void DrawLeft(IImageProcessingContext ctx, string text, Font font, Color color, float x, float y)
+    private static void DrawLeft(DrawingCanvas ctx, string text, Font font, Color color, float x, float y)
     {
         ctx.DrawText(new RichTextOptions(font)
         {
             Origin = new System.Numerics.Vector2(x, y),
             HorizontalAlignment = HorizontalAlignment.Left,
-        }, text, color);
+        }, text, Brushes.Solid(color), null);
+    }
+
+    private static void FillRect(DrawingCanvas ctx, Color colour, RectangleF rect)
+    {
+        var brush = Brushes.Solid(colour);
+        var shape = new RectanglePolygon(rect);
+        ctx.Fill(brush, shape);
+    }
+
+    private static Color Rgb(byte red, byte green, byte blue)
+    {
+        return Color.FromPixel(new Rgb24(red, green, blue));
+    }
+
+    private static Color Rgba(byte red, byte green, byte blue, byte alpha)
+    {
+        return Color.FromPixel(new Rgba32(red, green, blue, alpha));
     }
 
     private static Font GetFont(float size, FontStyle style)
@@ -362,10 +479,10 @@ public static class DeathrollDiscordImageRenderer
     private static string TruncateName(string text, Font font, float maxWidth)
     {
         var opts = new TextOptions(font);
-        if (TextMeasurer.MeasureSize(text, opts).Width <= maxWidth) return text;
+        if (TextMeasurer.MeasureBounds(text, opts).Width <= maxWidth) return text;
         const string ellipsis = "…";
-        var budget = maxWidth - TextMeasurer.MeasureSize(ellipsis, opts).Width;
-        while (text.Length > 0 && TextMeasurer.MeasureSize(text, opts).Width > budget)
+        var budget = maxWidth - TextMeasurer.MeasureBounds(ellipsis, opts).Width;
+        while (text.Length > 0 && TextMeasurer.MeasureBounds(text, opts).Width > budget)
             text = text[..^1];
         return text + ellipsis;
     }

@@ -16,7 +16,7 @@ public static class DeathrollMessageFormatter
         string player1 = "",
         string player2 = "",
         string winner = "",
-        long? totalPotOverride = null,
+        string? prizeOverride = null,
         int random10 = 0,
         string firstPlayer = "",
         string roundWinner = "",
@@ -41,12 +41,13 @@ public static class DeathrollMessageFormatter
         var betWinnersList = betWinners == null
             ? string.Empty
             : string.Join(", ", betWinners.Select(PlayerInfoService.StripWorld));
-        var prizeLabel = DeathrollTournamentService.GetPrizeLabel(config, totalPotOverride);
+        var prizeLabel = prizeOverride ?? DeathrollTournamentService.GetPrizeLabel(config);
         if (string.IsNullOrWhiteSpace(prizeLabel)) prizeLabel = "the prize";
         return template
             .Replace("{player1}",       PlayerInfoService.StripWorld(player1))
             .Replace("{player2}",       PlayerInfoService.StripWorld(player2))
             .Replace("{winner}",        PlayerInfoService.StripWorld(winner))
+            .Replace("{podium}",        BuildPodiumText(config))
             .Replace("{prize}",         prizeLabel)
             .Replace("{entrycost}",     entryCost.ToString("N0"))
             .Replace("{boostedpot}",    boostedPot.ToString("N0"))
@@ -65,5 +66,17 @@ public static class DeathrollMessageFormatter
             .Replace("{bettingpot}",    bettingPotOverride.ToString("N0"))
             .Replace("{betwinners}",    betWinnersList)
             .Replace("{url}",           cfg.WebSpectatorUrl ?? string.Empty);
+    }
+
+    private static string BuildPodiumText(PluginConfiguration config)
+    {
+        var parts = new List<string>();
+        foreach (var place in DeathrollTournamentService.GetPodium(config))
+        {
+            var text = $"{place.Ordinal()}: {PlayerInfoService.StripWorld(place.PlayerName)}";
+            if (place.PrizeLabel.Length > 0) text += $" ({place.PrizeLabel})";
+            parts.Add(text);
+        }
+        return string.Join(", ", parts);
     }
 }

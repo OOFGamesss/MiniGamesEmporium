@@ -13,7 +13,7 @@ public static class ItemSearchCombo
     private static List<(uint Id, string Name)>? _allSorted;
     private static List<(uint Id, string Name)> _filtered = new();
     private static string _search = string.Empty;
-    private static bool _wasOpen;
+    private static string _openComboId = string.Empty;
 
     public static bool Draw(string id, ref uint selectedItemId, ref string selectedItemName)
     {
@@ -21,13 +21,15 @@ public static class ItemSearchCombo
         var preview = selectedItemId == 0 ? "(None)" : _itemById!.GetValueOrDefault(selectedItemId, "(Unknown)");
         if (!ImGui.BeginCombo(id, preview))
         {
-            _wasOpen = false;
+            if (_openComboId == id) _openComboId = string.Empty;
             return false;
         }
-        if (!_wasOpen)
+        if (_openComboId != id)
         {
+            _openComboId = id;
+            _search      = string.Empty;
+            RefreshFilter();
             ImGui.SetKeyboardFocusHere();
-            _wasOpen = true;
         }
 
         var changed = false;

@@ -3,7 +3,6 @@ using Dalamud.Bindings.ImGui;
 using Dalamud.Interface.Utility.Raii;
 using ECommons.ImGuiMethods;
 using MiniGamesEmporium.Config;
-using MiniGamesEmporium.Games.DeathrollTournament.Models;
 using MiniGamesEmporium.Games.DeathrollTournament.UI.Components;
 using MiniGamesEmporium.UI.Components;
 using System;
@@ -20,7 +19,11 @@ public sealed class DeathrollSettingsTab
 
     private readonly PluginConfiguration config;
 
-    public DeathrollSettingsTab(PluginConfiguration config) => this.config = config;
+
+    public DeathrollSettingsTab(PluginConfiguration config)
+    {
+        this.config = config;
+    }
 
     public void Draw()
     {
@@ -35,11 +38,12 @@ public sealed class DeathrollSettingsTab
         var locked = this.config.DeathrollSession != null;
         if (locked)
             SessionLockNotice.Draw(
-                "A session is active. Entry cost, prize, betting and best-of defaults are locked until you stop the session. Adjust best-of for the next tournament on the Bracket tab.");
+                "A session is active. Entry cost, prizes, 3rd place, betting and best-of defaults are locked until you stop the session. Adjust best-of for the next tournament on the Bracket tab.");
         else
         {
             this.card.Draw("##DRSetEntryCard", "Entry Cost", CardAccent, CardTitle, DrawEntryCost);
             this.card.Draw("##DRSetPrizeCard", "Prize", CardAccent, CardTitle, DrawPrizeBody);
+            this.card.Draw("##DRSetPodiumCard", "3rd Place", CardAccent, CardTitle, DrawPodiumSection);
         }
         this.card.Draw("##DRSetJoinCard", "Auto Join", CardAccent, CardTitle, DrawAutoJoinSection);
         if (!locked)
@@ -52,7 +56,7 @@ public sealed class DeathrollSettingsTab
     private void DrawPrizeBody()
     {
         DeathrollPrizeFields.Draw(this.config, "Settings", -1f);
-        if (this.config.DeathrollTournament.PrizeType != DeathrollPrizeType.Gil) return;
+        if (!this.config.DeathrollTournament.HasGilPrize()) return;
         ImGui.Spacing();
         DrawBoostedPot();
     }
@@ -86,6 +90,9 @@ public sealed class DeathrollSettingsTab
 
     private void DrawAutoJoinSection()
         => DeathrollAutoJoinFields.Draw(this.config, "Settings", -1f);
+
+    private void DrawPodiumSection()
+        => DeathrollPodiumFields.Draw(this.config, "Settings");
 
     private void DrawBettingSection()
         => DeathrollBettingFields.Draw(this.config, "Settings", -1f);
@@ -142,5 +149,7 @@ public sealed class DeathrollSettingsTab
             }
             ImGui.TextDisabled($"  Best of {list[i]} (need {list[i] / 2 + 1} win(s))");
         }
+        if (this.config.DeathrollTournament.ThirdPlaceMatchEnabled)
+            DeathrollThirdPlaceBestOfField.Draw(this.config, "Settings");
     }
 }

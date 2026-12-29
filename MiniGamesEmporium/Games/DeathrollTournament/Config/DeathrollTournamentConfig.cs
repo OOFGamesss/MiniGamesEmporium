@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using MiniGamesEmporium.Config;
 using MiniGamesEmporium.Games.DeathrollTournament.Models;
+using MiniGamesEmporium.Games.DeathrollTournament.Utility;
 
 /// <summary>Serialisable configuration for the Deathroll Tournament game.</summary>
 
@@ -14,7 +15,14 @@ public class DeathrollTournamentConfig
     public DeathrollPrizeType PrizeType { get; set; } = DeathrollPrizeType.Gil;
     public uint PrizeItemId { get; set; } = 0;
     public string PrizeItemName { get; set; } = string.Empty;
+    public int PrizeItemQuantity { get; set; } = 1;
     public string PrizeCustomText { get; set; } = string.Empty;
+    public bool ThirdPlaceMatchEnabled { get; set; } = false;
+    public int ThirdPlaceBestOf { get; set; } = 3;
+    public bool PrizeSplitEnabled { get; set; } = false;
+    public int FirstPlacePercent { get; set; } = 60;
+    public DeathrollPlacePrize SecondPlacePrize { get; set; } = DeathrollPlacePrize.GilShare(30);
+    public DeathrollPlacePrize ThirdPlacePrize { get; set; } = DeathrollPlacePrize.GilShare(10);
     public bool AutoJoinKeyword { get; set; } = false;
     public string JoinKeyword { get; set; } = "!join";
     public QueueConfig JoinChannels { get; set; } = new();
@@ -42,4 +50,49 @@ public class DeathrollTournamentConfig
     public string WebSpectatorUrl { get; set; } = string.Empty;
     public string WebVenueName { get; set; } = string.Empty;
     public string WebVenueImageUrl { get; set; } = string.Empty;
+
+    public bool HasSeparatePrizes() => ThirdPlaceMatchEnabled && PrizeSplitEnabled;
+
+    public bool HasGilPrize()
+    {
+        if (!HasSeparatePrizes()) return PrizeType == DeathrollPrizeType.Gil;
+        return DeathrollPlacePrizes.HasGilPlace(GetPlacePrizes());
+    }
+
+    public List<DeathrollPlacePrize> GetPlacePrizes() => [GetPlacePrize(1), GetPlacePrize(2), GetPlacePrize(3)];
+
+    public DeathrollPlacePrize GetPlacePrize(int place)
+    {
+        if (place == 2) return SecondPlacePrize;
+        if (place == 3) return ThirdPlacePrize;
+        return new DeathrollPlacePrize
+        {
+            Type         = PrizeType,
+            Percent      = FirstPlacePercent,
+            ItemId       = PrizeItemId,
+            ItemName     = PrizeItemName,
+            ItemQuantity = PrizeItemQuantity,
+            CustomText   = PrizeCustomText,
+        };
+    }
+
+    public void SetPlacePrize(int place, DeathrollPlacePrize prize)
+    {
+        if (place == 2)
+        {
+            SecondPlacePrize = prize;
+            return;
+        }
+        if (place == 3)
+        {
+            ThirdPlacePrize = prize;
+            return;
+        }
+        PrizeType         = prize.Type;
+        FirstPlacePercent = prize.Percent;
+        PrizeItemId       = prize.ItemId;
+        PrizeItemName     = prize.ItemName;
+        PrizeItemQuantity = prize.ItemQuantity;
+        PrizeCustomText   = prize.CustomText;
+    }
 }

@@ -209,27 +209,26 @@ public sealed class DeathrollWebhookService : IDisposable
         if (tournament != null)
         {
             var totalPot     = DeathrollTournamentService.ComputeTotalPot(_config);
-            var bracketBytes = Utility.DeathrollDiscordImageRenderer.RenderBracket(tournament);
+            var podium       = DeathrollTournamentService.GetPodium(_config);
+            var bracketBytes = Utility.DeathrollDiscordImageRenderer.RenderBracket(tournament, podium);
             var dto          = DeathrollWebhookContent.ForActiveTournament(
-                tournament, BracketFileName, isFirstPost, username, avatarUrl, totalPot, spectatorUrl);
+                tournament, _config, podium, BracketFileName, isFirstPost, username, avatarUrl, totalPot, spectatorUrl);
             return (bracketBytes, BracketFileName, Serialize(dto));
         }
 
         if (session != null)
         {
             var totalPot     = DeathrollTournamentService.ComputeTotalPot(_config);
-            var isGilPrize   = DeathrollTournamentService.IsGilPrize(_config);
-            var prizeLabel   = DeathrollTournamentService.GetPrizeLabel(_config);
+            var (prizeHeading, prizeText) = GetPlayerListPrize(totalPot);
             var paidPlayers  = GetPaidPlayerNames();
             var playerBytes  = Utility.DeathrollDiscordImageRenderer.RenderPlayerList(
                 paidPlayers,
                 session.EntryCost,
                 _config.DeathrollTournament.RegisteredPlayers.Count,
-                isGilPrize,
-                totalPot,
-                prizeLabel);
+                prizeHeading,
+                prizeText);
             var dto = DeathrollWebhookContent.ForRegistration(
-                paidPlayers, session, _config.DeathrollTournament, PlayersFileName, isFirstPost, username, avatarUrl, totalPot, spectatorUrl);
+                paidPlayers, session, _config, PlayersFileName, isFirstPost, username, avatarUrl, totalPot, spectatorUrl);
             return (playerBytes, PlayersFileName, Serialize(dto));
         }
 
@@ -249,6 +248,15 @@ public sealed class DeathrollWebhookService : IDisposable
         var fallbackDto = DeathrollWebhookContent.ForIdle(
             $"attachment://{BannerFileName}", isFirstPost, username, avatarUrl, spectatorUrl);
         return (bannerBytes, BannerFileName, Serialize(fallbackDto));
+    }
+
+    private (string Heading, string Text) GetPlayerListPrize(long totalPot)
+    {
+        if (DeathrollTournamentService.IsGilPrize(_config)) return ("Current Pot", $"{totalPot:N0} Gil");
+
+        var heading     = DeathrollTournamentService.HasPlacePrizes(_config) ? "1st Prize" : "Prize";
+        var winnerPrize = DeathrollTournamentService.GetPlacePrizeLabel(_config, 1);
+        return (heading, winnerPrize.Length == 0 ? "(not set)" : winnerPrize);
     }
 
     private string? GetSpectatorUrl()

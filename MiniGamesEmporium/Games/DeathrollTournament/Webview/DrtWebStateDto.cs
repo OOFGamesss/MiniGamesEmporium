@@ -15,6 +15,27 @@ public sealed class DrtWebStateDto
     public DrtWebActiveMatchDto? ActiveMatch { get; set; }
     public DrtWebBettingDto? Betting { get; set; }
     public DrtWebWinnerDto? Winner { get; set; }
+    public List<DrtWebPlacePrizeDto> Prizes { get; set; } = new();
+    public List<DrtWebPodiumPlaceDto> Podium { get; set; } = new();
+    public bool JoinsPaused { get; set; }
+}
+
+public sealed class DrtWebPlacePrizeDto
+{
+    public int Place { get; set; }
+    public string Type { get; set; } = "gil";
+    public string Label { get; set; } = string.Empty;
+    public int Percent { get; set; }
+    public long GilAmount { get; set; }
+}
+
+public sealed class DrtWebPodiumPlaceDto
+{
+    public int Place { get; set; }
+    public string Name { get; set; } = string.Empty;
+    public string PrizeLabel { get; set; } = string.Empty;
+    public long PrizeGil { get; set; }
+    public long PayoutGil { get; set; }
 }
 
 public sealed class DrtWebPrizeDto
@@ -37,6 +58,9 @@ public sealed class DrtWebBracketDto
     public int CurrentRoundIndex { get; set; }
     public int CurrentMatchIndex { get; set; }
     public List<List<DrtWebMatchDto>> Rounds { get; set; } = new();
+    public DrtWebMatchDto? ThirdPlaceMatch { get; set; }
+    public int ThirdPlaceBestOf { get; set; }
+    public bool ThirdPlaceActive { get; set; }
 }
 
 public sealed class DrtWebMatchDto

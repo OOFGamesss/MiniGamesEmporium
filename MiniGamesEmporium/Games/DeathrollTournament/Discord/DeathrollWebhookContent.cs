@@ -2,8 +2,9 @@ using MiniGamesEmporium.Services;
 using System;
 using System.Collections.Generic;
 using System.Text;
-using MiniGamesEmporium.Games.DeathrollTournament.Config;
+using MiniGamesEmporium.Config;
 using MiniGamesEmporium.Games.DeathrollTournament.Models;
+using MiniGamesEmporium.Games.DeathrollTournament.Services;
 using MiniGamesEmporium.Games.DeathrollTournament.State;
 using MiniGamesEmporium.Games.DeathrollTournament.Utility;
 using MiniGamesEmporium.Utility;
@@ -60,7 +61,7 @@ internal static class DeathrollWebhookContent
     internal static DiscordOutboundPayloadDto ForRegistration(
         IReadOnlyList<string> paidPlayers,
         DeathrollSessionInfo session,
-        DeathrollTournamentConfig cfg,
+        PluginConfiguration config,
         string imageFileName,
         bool applyProfile,
         string username,
@@ -73,17 +74,17 @@ internal static class DeathrollWebhookContent
             new() { Name = "Entry Cost", Value = session.EntryCost == 0 ? "Free" : $"{session.EntryCost:N0} Gil", Inline = true },
             new() { Name = "Players",    Value = $"{paidPlayers.Count}",                                           Inline = true },
         };
-        if (session.PrizeType == DeathrollPrizeType.Gil)
+        var isGilPrize = DeathrollTournamentService.IsGilPrize(config);
+        if (isGilPrize)
         {
             if (session.BoostedPot > 0)
                 fields.Add(new() { Name = "Boosted Pot", Value = $"{session.BoostedPot:N0} Gil", Inline = true });
             fields.Add(new() { Name = "Current Pot", Value = $"{totalPot:N0} Gil", Inline = false });
         }
-        else
-        {
-            var prizeLabel = session.PrizeType == DeathrollPrizeType.Item ? session.PrizeItemName.Trim() : session.PrizeCustomText.Trim();
-            fields.Add(new() { Name = "Prize", Value = string.IsNullOrWhiteSpace(prizeLabel) ? "(not set)" : prizeLabel, Inline = false });
-        }
+        if (DeathrollTournamentService.HasPlacePrizes(config))
+            AddPlacePrizeFields(fields, config);
+        else if (!isGilPrize)
+            fields.Add(new() { Name = "Prize", Value = GetPrizeLabelOrNotSet(config), Inline = false });
 
         return new()
         {
@@ -106,8 +107,26 @@ internal static class DeathrollWebhookContent
         };
     }
 
+    private static void AddPlacePrizeFields(List<DiscordEmbedFieldDto> fields, PluginConfiguration config)
+    {
+        for (var place = 1; place <= DeathrollPlacePrizes.PlaceCount; place++)
+        {
+            var label = DeathrollTournamentService.GetPlacePrizeLabel(config, place);
+            if (label.Length == 0) continue;
+            fields.Add(new() { Name = $"{DeathrollPodiumPlace.OrdinalFor(place)} Place", Value = label, Inline = true });
+        }
+    }
+
+    private static string GetPrizeLabelOrNotSet(PluginConfiguration config)
+    {
+        var prizeLabel = DeathrollTournamentService.GetPrizeLabel(config);
+        return prizeLabel.Length == 0 ? "(not set)" : prizeLabel;
+    }
+
     internal static DiscordOutboundPayloadDto ForActiveTournament(
         DeathrollTournamentState state,
+        PluginConfiguration config,
+        IReadOnlyList<DeathrollPodiumPlace> podium,
         string imageFileName,
         bool applyProfile,
         string username,
@@ -130,7 +149,7 @@ internal static class DeathrollWebhookContent
                 new DiscordEmbedDto
                 {
                     Title       = title,
-                    Description = BuildDescription(state, totalPot),
+                    Description = BuildDescription(state, config, podium, totalPot),
                     Color       = colour,
                     Image       = new DiscordMediaDto($"attachment://{imageFileName}"),
                     Footer      = Footer,
@@ -141,27 +160,21 @@ internal static class DeathrollWebhookContent
         };
     }
 
-    private static string BuildDescription(DeathrollTournamentState state, long pot)
+    private static string BuildDescription(DeathrollTournamentState state, PluginConfiguration config, IReadOnlyList<DeathrollPodiumPlace> podium, long pot)
     {
-        var sb = new StringBuilder();
-
-        string prizeLine;
-        if (state.PrizeTypeAtStart == DeathrollPrizeType.Gil)
-        {
-            prizeLine = $"**Pot Size:** {pot:N0} Gil";
-        }
-        else
-        {
-            var prizeLabel = state.PrizeTypeAtStart == DeathrollPrizeType.Item ? state.PrizeItemNameAtStart.Trim() : state.PrizeCustomTextAtStart.Trim();
-            prizeLine = $"**Prize:** {(string.IsNullOrWhiteSpace(prizeLabel) ? "(not set)" : prizeLabel)}";
-        }
+        var sb             = new StringBuilder();
+        var hasPlacePrizes = DeathrollTournamentService.HasPlacePrizes(config);
+        var isGilPrize     = DeathrollTournamentService.IsGilPrize(config);
 
         if (state.TournamentWinner != null)
         {
             sb.AppendLine($"**Round:** Tournament Complete");
             sb.AppendLine($"**Players:** {state.PlayerCountAtStart}");
-            sb.AppendLine($"**Winner:** {PlayerInfoService.StripWorld(state.TournamentWinner)}");
-            sb.AppendLine(prizeLine);
+            if (state.ThirdPlaceEnabledAtStart)
+                AppendPodium(sb, podium);
+            else
+                sb.AppendLine($"**Winner:** {PlayerInfoService.StripWorld(state.TournamentWinner)}");
+            AppendPotOrPrize(sb, config, isGilPrize, hasPlacePrizes, pot);
             return sb.ToString().TrimEnd();
         }
 
@@ -169,12 +182,12 @@ internal static class DeathrollWebhookContent
         var roundCount = state.Rounds.Count;
         var isLast     = r == roundCount - 1;
         var roundLabel = isLast ? "Final" : $"{r + 1}";
+        if (state.IsThirdPlaceMatchActive) roundLabel = state.CurrentRoundLabel();
 
         sb.AppendLine($"**Round:** {roundLabel}");
         sb.AppendLine($"**Players:** {state.PlayerCountAtStart}");
 
-        BracketMatch? cur = r < state.Rounds.Count && state.CurrentMatchIndex < state.Rounds[r].Count
-            ? state.Rounds[r][state.CurrentMatchIndex] : null;
+        var cur = state.CurrentMatch();
 
         if (cur != null)
         {
@@ -186,9 +199,39 @@ internal static class DeathrollWebhookContent
             sb.AppendLine($"**Rolling:** {p1} vs {p2}{score}");
         }
 
-        sb.Append(prizeLine);
+        AppendPotOrPrize(sb, config, isGilPrize, hasPlacePrizes, pot);
+        if (hasPlacePrizes) AppendPlacePrizes(sb, config);
 
         return sb.ToString().TrimEnd();
     }
 
+    private static void AppendPotOrPrize(StringBuilder sb, PluginConfiguration config, bool isGilPrize, bool hasPlacePrizes, long pot)
+    {
+        if (isGilPrize)
+        {
+            sb.AppendLine($"**Pot Size:** {pot:N0} Gil");
+            return;
+        }
+        if (hasPlacePrizes) return;
+        sb.AppendLine($"**Prize:** {GetPrizeLabelOrNotSet(config)}");
+    }
+
+    private static void AppendPlacePrizes(StringBuilder sb, PluginConfiguration config)
+    {
+        for (var place = 1; place <= DeathrollPlacePrizes.PlaceCount; place++)
+        {
+            var label = DeathrollTournamentService.GetPlacePrizeLabel(config, place);
+            if (label.Length == 0) continue;
+            sb.AppendLine($"**{DeathrollPodiumPlace.OrdinalFor(place)} Prize:** {label}");
+        }
+    }
+
+    private static void AppendPodium(StringBuilder sb, IReadOnlyList<DeathrollPodiumPlace> podium)
+    {
+        foreach (var place in podium)
+        {
+            var prize = place.PrizeLabel.Length > 0 ? $" - {place.PrizeLabel}" : string.Empty;
+            sb.AppendLine($"**{place.Ordinal()}:** {PlayerInfoService.StripWorld(place.PlayerName)}{prize}");
+        }
+    }
 }

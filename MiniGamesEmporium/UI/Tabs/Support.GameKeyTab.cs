@@ -101,7 +101,7 @@ public sealed class GameKeyTab
 
         GuideBullet("Join the OOF Games Discord using the button above.");
         GuideBullet("Go to the #game_keys channel under the Support category.");
-        GuideBullet("Use /keys in that channel and click the button for your game.");
+        GuideBullet("Press the Get Mini Games Emporium Key button on the post there. Only you can see the reply.");
         GuideBullet("If you do not have a key yet, one is created for you. If you already have one, it is shown to you instead.");
         GuideBullet("Open Settings > Webview Setup and paste the key into the Game Key box.");
         GuideBullet("Set your venue name and image on a game's Webview section, press Go Live, then share the spectator link with your guests.");

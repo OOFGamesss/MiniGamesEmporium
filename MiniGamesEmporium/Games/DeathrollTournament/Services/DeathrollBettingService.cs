@@ -193,6 +193,7 @@ public sealed class DeathrollBettingService : IDisposable
 
     public void TryRecordBetPayout(string partnerName, long amountSent)
     {
+        if (amountSent <= 0) return;
         var state  = this.deathrollService.GetState();
         var payout = state?.BetPayouts.FirstOrDefault(p => DeathrollTournamentService.NamesMatch(p.BettorName, partnerName));
         if (payout == null) return;

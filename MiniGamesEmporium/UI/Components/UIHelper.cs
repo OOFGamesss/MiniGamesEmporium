@@ -164,6 +164,18 @@ internal static class UIHelper
     internal static void CentreNext(float itemWidth) =>
         ImGui.SetCursorPosX(ImGui.GetCursorPosX() + MathF.Max(0f, (ImGui.GetContentRegionAvail().X - itemWidth) * 0.5f));
 
+    internal static string FitText(string text, float maxWidth)
+    {
+        if (ImGui.CalcTextSize(text).X <= maxWidth) return text;
+        const string ellipsis = "...";
+        var budget = maxWidth - ImGui.CalcTextSize(ellipsis).X;
+        if (budget <= 0f) return ellipsis;
+        var trimmed = text;
+        while (trimmed.Length > 0 && ImGui.CalcTextSize(trimmed).X > budget)
+            trimmed = trimmed[..^1];
+        return trimmed + ellipsis;
+    }
+
     internal static void CentreText(string text, Vector4 colour)
     {
         CentreNext(ImGui.CalcTextSize(text).X);

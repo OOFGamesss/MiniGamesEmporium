@@ -1,7 +1,6 @@
 using Dalamud.Bindings.ImGui;
 using ECommons.ImGuiMethods;
 using MiniGamesEmporium.Config;
-using MiniGamesEmporium.Games.DeathrollTournament.Models;
 using MiniGamesEmporium.UI.Components;
 using System;
 
@@ -15,11 +14,13 @@ public static class DeathrollPreSessionSettingsFields
         DrawEntryCost(config);
         ImGui.Spacing();
         DeathrollPrizeFields.Draw(config, "Door", ResolvedWidth());
-        if (config.DeathrollTournament.PrizeType == DeathrollPrizeType.Gil)
+        if (config.DeathrollTournament.HasGilPrize())
         {
             ImGui.Spacing();
             DrawBoostedPot(config);
         }
+        ImGui.Spacing();
+        DeathrollPodiumFields.Draw(config, "Door");
         ImGui.Spacing();
         DeathrollAutoJoinFields.Draw(config, "Door", ResolvedWidth());
         ImGui.Spacing();

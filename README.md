@@ -247,17 +247,20 @@ Deathroll Tournament is a bracket-based elimination game. Each registered player
 
 ### How It Works
 
-1. The host opens the Deathroll Tournament door, sets the entry cost, boosted pot, and best-of series lengths for each round, then clicks **Start Session**.
+1. The host opens the Deathroll Tournament door, sets the entry cost, boosted pot, and best-of series lengths for each round, then clicks **Start Session**. The 3rd place match and the prizes for 1st, 2nd and 3rd are also chosen here (see below).
 2. Players register by typing the join keyword in chat; the host marks each as **Paid** in the Registration tab once their Gil comes through.
 3. When all paid players are confirmed, the host clicks **Start Tournament** to seed the bracket automatically (power-of-two seeding; bye slots are auto-resolved).
 4. The plugin announces the first matchup and uses `/random 10` to determine which player rolls first.
 5. Players deathroll in order. The plugin watches for the losing roll (a result of 1) and auto-advances the match.
 6. The winner advances in the bracket; the next match is announced automatically.
-7. The tournament ends when one player remains. A winner announcement fires and the Discord embed updates to show the champion.
+7. With the 3rd place match on, the two semi-final losers play each other just before the final.
+8. The tournament ends when one player remains. A winner announcement fires and the Discord embed updates to show the champion.
 
 ### Registration
 
 The Registration tab shows every player who has typed the join keyword. The host ticks each player as **Paid** once their trade clears. Only paid players are seeded into the bracket.
+
+Once there are enough players, **Pause Join Requests** stops new sign-ups from the chat keyword and the website, and **Resume Join Requests** opens them again. Website requests that were already waiting stay in the list, and the host can still add players by hand while paused.
 
 - **Entry Cost** - Gil each paid player owes the host.
 - **Boosted Pot** - Extra Gil added by the venue on top of entry fees.
@@ -270,6 +273,32 @@ Once started, the Bracket tab shows the full single-elimination bracket in real 
 
 The bracket is seeded in a standard power-of-two layout. If the paid player count is not a power of two, the plugin fills the smallest number of first-round byes required to reach the next power of two.
 
+### Prizes
+
+The prize is chosen on the start screen or in the Deathroll Tournament **Settings** tab, and is locked from **Start Session** until the session is stopped.
+
+- **Gil Pot** - The winner takes the pot.
+- **Item** - Any item in the game, picked from a searchable list, with a quantity. More than one shows as `3x Item Name`.
+- **Custom** - Up to 64 characters of your own text, such as a free VIP pass.
+
+A session can't start until the item or custom text is filled in.
+
+### 3rd Place Match and Prizes for 1st, 2nd and 3rd
+
+Both options are off by default. They are set on the start screen or in the Deathroll Tournament **Settings** tab, and are locked from **Start Session** until the session is stopped.
+
+- **3rd Place Match** - The two semi-final losers play for 3rd place before the final. The match appears under the final in the bracket and has its own best-of setting. The results are shown as a 1st, 2nd and 3rd podium.
+- **Separate Prizes for 1st, 2nd and 3rd** - Gives each of the top three their own prize instead of one prize for the winner. Each place can be a share of the Gil pot, an item or a custom prize, in any mix. 2nd and 3rd can also be **None**.
+
+Gil places take a percentage of the pot, 60% / 30% / 10% by default. If every prize is Gil, the percentages must total 100%. If any place wins an item or custom prize, they can total less, and the host keeps the rest of the pot. The start button stays disabled, with the reason shown, until the prizes are valid.
+
+At the end, each place that won something has its own payout card:
+
+- **Gil** - The amount won, paid and remaining, with **Trade** and **Auto Payout** buttons.
+- **Item or custom** - The prize, with **Trade** and **Mark as Given** buttons. The plugin doesn't detect these being handed over, so the host marks them as given. **Undo** reverses it. This is a reminder for the host only and isn't shown on Discord, the website or in the transaction history.
+
+Byes are spread across the first round when the 3rd place match is on, so four or more players always give two real semi-finals. With three players, the only semi-final loser takes 3rd place without a match. With two players there is no 3rd place. Its Gil share goes to the winner if they win Gil, otherwise the host keeps it. A 3rd place item or custom prize isn't awarded.
+
 ### Best-of Series
 
 Each round can be configured with its own best-of count before the tournament starts (for example, Best of 1 in early rounds, Best of 3 in the semi-finals, Best of 5 in the final). The plugin tracks wins per match and only advances a player when they reach the winning threshold.
@@ -280,7 +309,8 @@ The Statistics panel at the bottom of the Game tab shows the live pot and tourna
 
 | Row | Description |
 |---|---|
-| **Total Pot** | Entry fees from all paid players + Boosted Pot; the **Announce Pot** button shouts it on demand |
+| **Total Pot** | Entry fees from all paid players + Boosted Pot; the **Announce Pot** button shouts it on demand. Only shown when a place wins Gil |
+| **Prize** | The item or custom prize. With separate prizes on, this becomes **1st Prize**, **2nd Prize** and **3rd Prize** |
 | **Entry Cost** | Gil each paid player owes |
 | **Boosted Pot** | Extra Gil added by the venue on top of entry fees |
 | **Players** | Number of paid players in the tournament |
@@ -305,6 +335,7 @@ Deathroll Tournament includes a full set of customisable message templates, each
 | Announce Round Win | When a player wins a single game but the series continues (auto-send toggle) |
 | Announce Match Win | When a player wins the series and their opponent is eliminated (auto-send toggle) |
 | Announce Winner | When the final match resolves and the tournament winner is decided (auto-send toggle) |
+| Announce Podium | Replaces Announce Winner when the 3rd place match is on; posts 1st, 2nd and 3rd with their prizes |
 | Announce Pot | Posts the current pot on demand |
 
 All outbound messages are queued with a one-second gap between each to stay within FFXIV's chat rate limits.
@@ -322,9 +353,9 @@ To set it up, go to the **Discord** tab within the Deathroll Tournament panel:
 | Phase | Embed content |
 |---|---|
 | No session active | "No Tournament Active" banner with the Deathroll Tournament logo |
-| Registration open | Player card showing all paid players, entry cost, and current pot |
-| Tournament running | Live bracket image with current match and score highlighted |
-| Tournament complete | Final bracket image with the winner and pot total |
+| Registration open | Player card showing all paid players, entry cost, and the current pot or prizes |
+| Tournament running | Live bracket image with current match and score highlighted, plus the pot or prizes |
+| Tournament complete | Final bracket image with the winner and their prize, plus the podium with each place's prize when the 3rd place match is on |
 
 If the Discord message is deleted, toggle **Enable** off then on to create a fresh embed. The same toggle retries a failed delivery.
 
@@ -476,7 +507,7 @@ Raffle is a numbered-ticket draw. Players buy tickets at a fixed Gil cost and ea
 ### How It Works
 
 1. The host opens the Raffle door, sets the ticket cost, boosted pot, max tickets per player, and optionally a closing time, then clicks **Start Session**.
-2. Players are added to the list manually, via the nearby-player search, or automatically by typing a join keyword in chat (if enabled) - joining alone does not grant tickets.
+2. Players are added to the list manually, via the nearby-player search, or automatically by typing a join keyword in chat (if enabled) - joining alone does not grant tickets. **Pause Join Requests** stops new keyword joins until the host resumes them.
 3. The host collects Gil by trade. A completed trade auto-calculates tickets as `floor(Gil received / ticket cost)` and grants the next free numbers automatically. Any leftover Gil under the cost of one ticket is held as credit and combines with the player's next trade.
 4. Tickets can also be granted or removed manually from each player's row, which is how free raffles (ticket cost set to 0) hand out numbers.
 5. When ready to draw, the host clicks **Draw Winner** to arm the draw, then rolls `/random <highest number sold>` in game. The plugin captures the host's own roll and resolves the winner from the ticket ranges.

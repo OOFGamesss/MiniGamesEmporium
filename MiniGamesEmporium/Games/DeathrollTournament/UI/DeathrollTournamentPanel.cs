@@ -116,7 +116,7 @@ public sealed class DeathrollTournamentPanel : IDisposable
             return;
         }
         ImGui.Spacing();
-        var statsH  = DeathrollStatsTab.GetInlineHeight(this.deathrollService.IsGilPrize());
+        var statsH  = DeathrollStatsTab.GetInlineHeight(this.deathrollService.IsGilPrize(), this.deathrollService.HasPlacePrizes());
         var reserve = CollapsiblePanels.StatsReserveHeight(PanelKeys.DeathrollStats, statsH);
         this.bracketTab.Draw(
             skipLeadingSpacing: true,
@@ -149,8 +149,9 @@ public sealed class DeathrollTournamentPanel : IDisposable
         var state = this.config.DeathrollTournamentSession;
         if (state != null && state.Rounds.Count > 0)
         {
+            var bracketLabel = state.IsThirdPlaceMatchActive ? "3rd Place" : state.CurrentRoundLabel();
             using (UIHelper.PushYellowButtonColours())
-                if (row.Button(FontAwesomeIcon.Sitemap, $"Announce {state.CurrentRoundLabel()} Bracket", "##DRShoutBracket"))
+                if (row.Button(FontAwesomeIcon.Sitemap, $"Announce {bracketLabel} Bracket", "##DRShoutBracket"))
                     AnnounceBracket.Execute(this.config, this.chatQueue, state);
         }
 
@@ -217,7 +218,8 @@ public sealed class DeathrollTournamentPanel : IDisposable
         ImGui.TextDisabled("3.  Both players in each match roll /random 10 - the highest roller goes first.");
         ImGui.TextDisabled("4.  The first player does /random. The result becomes the cap for the opponent.");
         ImGui.TextDisabled("5.  Play alternates back and forth. The first to roll a 1 loses that game.");
-        ImGui.TextDisabled("6.  Winner advances through the bracket. Final winner takes the entire pot.");
+        ImGui.TextDisabled("6.  Winner advances through the bracket. Final winner takes the whole prize, unless 2nd and 3rd have their own.");
+        ImGui.TextDisabled("7.  With the 3rd place match on, the semi-final losers play for 3rd before the final.");
         ImGui.PopTextWrapPos();
     }
 
@@ -234,8 +236,19 @@ public sealed class DeathrollTournamentPanel : IDisposable
 
     private void DrawStartButton()
     {
-        using var startColours = UIHelper.PushButtonColours(GreenButton, GreenButtonHovered, GreenButtonActive);
-        var clicked = UIHelper.CentredIconTextButton(FontAwesomeIcon.Play, "Start Session", "##DRStartSession");
-        if (clicked) this.deathrollService.StartSession();
+        var problem = this.deathrollService.GetStartProblem();
+        var isReady = problem == null;
+        var clicked = false;
+        if (problem != null)
+        {
+            ImGui.PushTextWrapPos(ImGui.GetContentRegionMax().X);
+            ImGui.TextColored(EmporiumNeonTheme.WarnAmber, problem);
+            ImGui.PopTextWrapPos();
+            ImGui.Spacing();
+        }
+        using (ImRaii.Disabled(!isReady))
+        using (UIHelper.PushButtonColours(GreenButton, GreenButtonHovered, GreenButtonActive))
+            clicked = UIHelper.CentredIconTextButton(FontAwesomeIcon.Play, "Start Session", "##DRStartSession");
+        if (clicked && isReady) this.deathrollService.StartSession();
     }
 }

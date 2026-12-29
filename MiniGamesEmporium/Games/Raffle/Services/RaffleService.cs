@@ -79,6 +79,20 @@ public sealed class RaffleService
         });
     }
 
+    public bool AreJoinRequestsPaused() => this.config.RaffleSession?.JoinRequestsPaused == true;
+
+    public void PauseJoinRequests() => SetJoinRequestsPaused(true);
+
+    public void ResumeJoinRequests() => SetJoinRequestsPaused(false);
+
+    private void SetJoinRequestsPaused(bool isPaused)
+    {
+        var session = this.config.RaffleSession;
+        if (session == null) return;
+        session.JoinRequestsPaused = isPaused;
+        Save();
+    }
+
     public void AddPlayer(string playerEntry)
     {
         var state = this.config.RaffleSession;

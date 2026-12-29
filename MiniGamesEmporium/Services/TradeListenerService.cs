@@ -82,8 +82,8 @@ public sealed class TradeListenerService : IDisposable
             var amountSent = (long)(-result.ReceivedGil);
             this.log.Information($"Payout trade: sent {amountSent:N0} gil to {name}@{world}.");
             this.bar777SessionService.TryRecordWinnerPayout(name, amountSent);
-            this.deathrollService.TryRecordWinnerPayout(name, amountSent);
-            this.deathrollBettingService.TryRecordBetPayout(name, amountSent);
+            var amountLeftForBets = this.deathrollService.TryRecordWinnerPayout(name, amountSent);
+            this.deathrollBettingService.TryRecordBetPayout(name, amountLeftForBets);
             this.higherLowerService.TryRecordWinnerPayout(name, amountSent);
             this.raffleService.TryRecordWinnerPayout(name, amountSent);
             this.coinCollectorService.TryRecordWinnerPayout(name, amountSent);
